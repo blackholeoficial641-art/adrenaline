@@ -1,0 +1,6 @@
+{% extends "email/base.html" %}
+{% block content %}
+<h2 style="margin-top:0">Reserva cancelada</h2>
+<p>Olá, {{ name }}. Sua reserva <strong>{{ code }}</strong> em <strong>{{ label }}</strong> ({{ when }}) foi cancelada.</p>
+<p><a href="{{ frontend_url }}/#/locais" style="color:#fb5607;font-weight:bold">Encontrar outra aventura</a></p>
+{% endblock %}

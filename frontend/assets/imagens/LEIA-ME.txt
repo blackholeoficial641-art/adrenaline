@@ -1,0 +1,25 @@
+Imagens das atrações fornecidas pelo usuário:
+
+  itauna-surf.jpeg          -> Itaúna / surf
+  ecoabrotas.jpeg           -> EcoaBrotas / rafting (atividade identificada na própria imagem)
+  serra-dos-orgaos.jpeg     -> Parque Nacional da Serra dos Órgãos
+  brotas-rapel.jpeg         -> atividade de rapel em Brotas
+  chapada-diamantina.jpeg   -> Chapada Diamantina
+  pico-parana.jpeg          -> Pico Paraná
+  noronha-diver.jpeg        -> Noronha Diver
+  scubaminas.jpeg           -> ScubaMinas
+  balao-boituva.jpeg        -> Passeio de balão em Boituva
+  parque-balonismo.jpeg    -> Parque do Balonismo
+  parque-gasper.jpeg       -> Parque Gasper
+
+A imagem "exemplo de como seria o card" é somente referência visual e não foi copiada para os cards.
+
+Imagens ainda ausentes do protótipo original:
+
+  hero.jpg      -> imagem do hero da Home            (referenciada em css/base.css)
+  surf.jpg      -> esporte Surf / Maré Alta Surf School
+  skate.jpg     -> esporte Skate / Concreto Skate Park
+  climbing.jpg  -> esporte Escalada / Pico Vertical
+
+Sem elas o site funciona: cada card mostra um gradiente laranja com emoji da categoria.
+Novas imagens podem ser referenciadas pelo painel da empresa como assets/imagens/arquivo.jpg ou por URL https://.

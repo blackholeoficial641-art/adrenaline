@@ -1,0 +1,12 @@
+.env
+*.env
+!.env.example
+__pycache__/
+*.pyc
+.venv/
+venv/
+backend/instance/
+.railway/
+.pytest_cache/
+node_modules/
+.DS_Store

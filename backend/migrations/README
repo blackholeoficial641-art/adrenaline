@@ -1,0 +1,1 @@
+Migrations Alembic (Flask-Migrate). Comandos: flask db upgrade | flask db migrate -m "msg" | flask db downgrade

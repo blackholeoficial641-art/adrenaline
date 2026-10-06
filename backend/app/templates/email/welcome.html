@@ -1,0 +1,6 @@
+{% extends "email/base.html" %}
+{% block content %}
+<h2 style="margin-top:0">Olá, {{ name }}! 🤙</h2>
+<p>Sua conta na Adrenaline foi criada. Agora você pode descobrir esportes, encontrar locais e reservar sua próxima aventura.</p>
+<p><a href="{{ frontend_url }}/#/esportes" style="background:#fb5607;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Explorar esportes</a></p>
+{% endblock %}

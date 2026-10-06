@@ -1,0 +1,7 @@
+{% extends "email/base.html" %}
+{% block content %}
+<h2 style="margin-top:0">Reserva confirmada ✅</h2>
+<p>Olá, {{ name }}! Sua reserva está garantida.</p>
+<p><strong>{{ label }}</strong><br>{{ when }}<br>{{ reservation.party_size }} pessoa(s) · R$ {{ "%.2f"|format(reservation.total_price) }}<br>Código: <strong>{{ code }}</strong></p>
+<p><a href="{{ frontend_url }}/#/minhas-reservas" style="color:#fb5607;font-weight:bold">Ver minhas reservas</a></p>
+{% endblock %}
