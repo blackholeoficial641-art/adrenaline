@@ -1,12 +1,12 @@
 """Expand the catalog taxonomy and searchable venue details.
 
-Revision ID: 0007_catalog_taxonomy_and_filters
+Revision ID: 0007_catalog_filters
 Revises: 0006_demo_company_controls
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0007_catalog_taxonomy_and_filters"
+revision = "0007_catalog_filters"
 down_revision = "0006_demo_company_controls"
 branch_labels = None
 depends_on = None
