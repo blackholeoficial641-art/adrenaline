@@ -12,7 +12,7 @@ from ..services import reservation_service as rsv
 from ..services.rating_service import location_rating_map
 from ..utils.auth import company_required
 from ..utils.pagination import paginate
-from ..utils.timeutil import now_local
+from ..utils.timeutil import iso_local, now_local, utcnow
 from ..utils.validation import Validator
 from .events import serialize_events
 from .reservations import _dict as reservation_json
@@ -39,6 +39,21 @@ def update_profile():
     v.raise_if_errors()
     db.session.commit()
     return jsonify(company_dict(c))
+
+
+@bp.post("/verification/demo")
+@company_required
+def verify_company_demo():
+    """Marca a conta como verificada apenas para o protótipo; não recebe documentos pessoais."""
+    v = Validator(request.get_json(silent=True))
+    confirmed = v.boolean("demo_only", default=False)
+    v.raise_if_errors()
+    if not confirmed:
+        raise ApiError(422, "demo_confirmation_required", "Confirme que está usando apenas dados fictícios.")
+    g.company.verification_status = "DEMO_VERIFIED"
+    g.company.demo_verified_at = utcnow()
+    db.session.commit()
+    return jsonify(company_dict(g.company))
 
 
 @bp.get("/dashboard")
@@ -131,6 +146,54 @@ def my_reservations():
         q = q.filter(Reservation.event_id == request.args.get("event_id", type=int))
     items, meta = paginate(q.order_by(Reservation.starts_at.desc()), default_per_page=30)
     return jsonify({"items": [reservation_json(r, include_user=True) for r in items], "meta": meta})
+
+
+@bp.get("/assistant/agenda")
+@company_required
+def assistant_agenda():
+    """Agenda automática por horário, com sugestões determinísticas e transparentes."""
+    rsv.complete_past_reservations()
+    now = now_local()
+    loc_ids = select(Location.id).where(Location.company_id == g.company.id)
+    reservations = (Reservation.query.filter(Reservation.location_id.in_(loc_ids),
+                                               Reservation.status.in_(ReservationStatus.ACTIVE),
+                                               Reservation.starts_at >= now)
+                   .order_by(Reservation.starts_at.asc(), Reservation.location_id.asc())
+                   .limit(200).all())
+    grouped = {}
+    for reservation in reservations:
+        key = (reservation.location_id, reservation.event_id, reservation.starts_at)
+        group = grouped.setdefault(key, {
+            "starts_at": iso_local(reservation.starts_at),
+            "location": reservation.location.name,
+            "city": reservation.location.city,
+            "event": reservation.event.name if reservation.event else None,
+            "capacity": reservation.event.capacity if reservation.event else reservation.location.capacity,
+            "guests": 0,
+            "reservations": [],
+        })
+        group["guests"] += reservation.party_size
+        group["reservations"].append({"code": reservation.code, "customer": reservation.user.name,
+                                      "party_size": reservation.party_size, "status": reservation.status})
+    slots = list(grouped.values())
+    for slot in slots:
+        slot["available"] = max(0, slot["capacity"] - slot["guests"])
+    today = now.date().isoformat()
+    todays = [slot for slot in slots if slot["starts_at"].startswith(today)]
+    near_full = [slot for slot in slots if slot["available"] <= max(1, round(slot["capacity"] * 0.1))]
+    suggestions = []
+    if not slots:
+        suggestions.append("Sua agenda futura está livre; novas reservas aparecerão aqui automaticamente.")
+    else:
+        suggestions.append(f"Agenda ordenada por horário: {len(slots)} faixa(s) futura(s) em {len({s['starts_at'][:10] for s in slots})} dia(s).")
+    if near_full:
+        suggestions.append(f"{len(near_full)} faixa(s) com poucas vagas: confira a equipe e os equipamentos antes do início.")
+    if len(todays) >= 4:
+        suggestions.append("Hoje há vários horários reservados; confira intervalos para preparar a troca de grupos.")
+    return jsonify({"demo": True, "summary": {"reservations": len(reservations),
+                                                "guests": sum(r.party_size for r in reservations),
+                                                "today_slots": len(todays), "near_full_slots": len(near_full)},
+                    "suggestions": suggestions, "slots": slots})
 
 
 @bp.patch("/reservations/<int:rid>/cancel")

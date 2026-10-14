@@ -7,7 +7,7 @@ simultâneas para as mesmas últimas vagas são serializadas pelo banco: a segun
 """
 import secrets
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from flask import current_app
 from sqlalchemy import func
@@ -74,6 +74,7 @@ def create_reservation(user, data):
     day = v.date("date", required=event_id is None)
     time_ = v.time("time", required=event_id is None)
     notes = v.string("notes", required=False, max=255)
+    payment_method = v.choice("payment_method", ("PIX", "BOLETO", "CARD"), required=False, default="PIX")
     v.raise_if_errors()
     now = now_local()
 
@@ -114,9 +115,12 @@ def create_reservation(user, data):
         raise ApiError(409, "insufficient_capacity",
                        f"Vagas insuficientes: restam {max(available, 0)} para este horário.", available=max(available, 0))
 
+    total_price = (Decimal(unit_price) * party).quantize(Decimal("0.01"))
+    # A comissão é contabilizada no protótipo, sem processamento de dinheiro real.
+    platform_fee = (total_price * Decimal("0.01")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if event_id else Decimal("0.00")
     res = Reservation(code=_new_code(), user_id=user.id, location_id=location.id, event_id=event_id,
-                      starts_at=starts_at, party_size=party, unit_price=unit_price,
-                      total_price=(Decimal(unit_price) * party).quantize(Decimal("0.01")),
+                      starts_at=starts_at, party_size=party, unit_price=unit_price, total_price=total_price,
+                      platform_fee=platform_fee, payment_method=payment_method, payment_status="SIMULATED_APPROVED",
                       status=ReservationStatus.CONFIRMED, notes=notes)
     db.session.add(res)
     db.session.flush()
@@ -124,8 +128,9 @@ def create_reservation(user, data):
     when = starts_at.strftime("%d/%m/%Y às %H:%M")
     notify(user.id, NotificationType.RESERVATION_CONFIRMED, "Reserva confirmada",
            f"{label} — {when} ({party} pessoa(s)). Código {res.code}.", "#/minhas-reservas")
-    notify(location.company.owner_id, NotificationType.NEW_RESERVATION, "Nova reserva",
-           f"{user.name} reservou {party} vaga(s) em {label} — {when}.", "#/empresa/reservas")
+    if location.company:
+        notify(location.company.owner_id, NotificationType.NEW_RESERVATION, "Nova reserva",
+               f"{user.name} reservou {party} vaga(s) em {label} — {when}.", "#/empresa/reservas")
     db.session.commit()  # libera o lock
     email_service.send_template(user.email, "reservation_confirmed", name=user.name, reservation=res,
                                 label=label, when=when, code=res.code)
@@ -161,7 +166,7 @@ def _do_cancel(res, by):
     label = res.event.name if res.event else res.location.name
     notify(res.user_id, NotificationType.RESERVATION_CANCELLED, "Reserva cancelada",
            f"Sua reserva {res.code} em {label} foi cancelada.", "#/minhas-reservas")
-    if by == "USER":
+    if by == "USER" and res.location.company:
         notify(res.location.company.owner_id, NotificationType.RESERVATION_CANCELLED, "Reserva cancelada pelo cliente",
                f"{res.user.name} cancelou {res.code} ({label}).", "#/empresa/reservas")
 

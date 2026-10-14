@@ -25,10 +25,10 @@ def create_app(config_class=Config):
     from . import models  # noqa: F401  (registra modelos para o Alembic)
     register_error_handlers(app)
 
-    from .routes import admin, auth, catalog, company, events, health, locations, notifications
+    from .routes import admin, auth, catalog, company, events, health, locations, marketplace, notifications
     from .routes import quiz, reservations, reviews, search, users
     auth.init_oauth(app)
-    for module in (health, auth, users, catalog, locations, events, reservations, reviews,
+    for module in (health, auth, users, catalog, locations, events, reservations, reviews, marketplace,
                    notifications, search, quiz, company, admin):
         app.register_blueprint(module.bp)
 
@@ -47,6 +47,19 @@ def create_app(config_class=Config):
     @app.after_request
     def security_headers(resp):
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)")
+        resp.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "script-src 'self' https://cdnjs.cloudflare.com; "
+            "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+            "img-src 'self' data: blob: https:; font-src 'self' data: https://cdnjs.cloudflare.com; "
+            "connect-src 'self' https:; form-action 'self' https://accounts.google.com https://github.com",
+        )
+        if app.config.get("BEHIND_PROXY"):
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 

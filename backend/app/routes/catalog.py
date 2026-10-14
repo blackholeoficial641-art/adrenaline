@@ -3,6 +3,7 @@ from flask import Blueprint, jsonify, request
 from ..models import Category, Sport
 from ..schemas.serializers import category_dict, sport_dict
 from ..utils.auth import get_or_404
+from ..utils.pagination import paginate
 from ..utils.validation import like
 
 bp = Blueprint("catalog", __name__, url_prefix="/api")
@@ -21,14 +22,18 @@ def get_category(cid):
 
 @bp.get("/sports")
 def list_sports():
-    q = Sport.query.filter_by(is_active=True)
+    q = Sport.query.filter_by(is_active=True).distinct()
     if request.args.get("category", type=int):
-        q = q.filter(Sport.category_id == request.args.get("category", type=int))
+        q = q.filter(Sport.categories.any(Category.id == request.args.get("category", type=int)))
     if request.args.get("featured") == "1":
         q = q.filter(Sport.is_featured.is_(True))
+    difficulty = (request.args.get("difficulty") or "").strip().lower()
+    if difficulty in Sport.DIFFICULTIES:
+        q = q.filter(Sport.difficulty == difficulty)
     if request.args.get("q"):
         q = q.filter(Sport.name.ilike(like(request.args["q"][:80]), escape="\\"))
-    return jsonify({"items": [sport_dict(s) for s in q.order_by(Sport.name).all()]})
+    items, meta = paginate(q.order_by(Sport.name), default_per_page=48, max_per_page=400)
+    return jsonify({"items": [sport_dict(s) for s in items], "meta": meta})
 
 
 @bp.get("/sports/<int:sid>")

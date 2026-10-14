@@ -11,6 +11,7 @@ export async function render({ view, query }) {
             <label class="sr-only" for="q">Pesquisar</label>
             <input id="q" name="q" type="search" value="${q}" placeholder="Esporte, local, cidade ou evento…" style="flex:1;padding:16px;border:1.5px solid var(--line);border-radius:10px;font:inherit">
             <button class="btn-primary" type="submit">Pesquisar</button></form>
+        <p class="small muted" style="margin:-8px 0 24px">Quer filtrar por data, horário, preço, nível ou acessibilidade? <a href="#/locais">Abra a busca completa de locais →</a></p>
         <div class="tabs" role="tablist">${[["all", "Tudo"], ["sports", "Esportes"], ["locations", "Locais"], ["events", "Eventos"]].map(([k, l]) => html`<a href="#/pesquisa${qs({ q, type: k === "all" ? "" : k })}" class="${k === type ? "active" : ""}">${l}</a>`)}</div>
         <div id="results" aria-live="polite"></div></section>`);
     $("#search-form", view).addEventListener("submit", (e) => { e.preventDefault(); navigate("/pesquisa" + qs({ q: $("#q", view).value.trim(), type: type === "all" ? "" : type })); });

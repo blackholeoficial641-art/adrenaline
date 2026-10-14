@@ -8,7 +8,7 @@ import { $, $$, RES_STATUS, fmtDateTime, html, money, mount, timeAgo } from "../
 export async function renderProfile({ view }) {
     mount(view, html`<section class="page"><div id="profile"><div class="skeleton" style="height:300px"></div></div></section>`);
     let me, sports;
-    try { [me, sports] = await Promise.all([api.get("/users/me"), api.get("/sports").then((r) => r.items)]); }
+    try { [me, sports] = await Promise.all([api.get("/users/me"), api.get("/sports", { per_page: 400 }).then((r) => r.items)]); }
     catch (e) { return mount($("#profile", view), emptyState({ icon: "⚠️", title: "Erro ao carregar perfil", text: e.message })); }
     const mine = new Set(me.interests.map((s) => s.id));
     mount($("#profile", view), html`
@@ -76,7 +76,9 @@ export async function renderReservations({ view }) {
         $$("#res-tabs button", view).forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
         const items = all.filter(filters[tab]);
         mount(el, items.length ? html`<div class="stack">${items.map((r) => html`<article class="list-item"><div class="grow"><h3><a href="#/locais/${r.location.id}">${r.event ? r.event.name : r.location.name}</a> ${statusBadge(r.status, RES_STATUS)}</h3>
-            <p class="muted small">${fmtDateTime(r.starts_at)} · ${r.location.city} · ${r.party_size} pessoa(s) · ${money(r.total_price)} · Código <strong>${r.code}</strong></p></div>
+            <p class="muted small">${fmtDateTime(r.starts_at)} · ${r.location.city} · ${r.party_size} pessoa(s) · ${money(r.total_price)} · Código <strong>${r.code}</strong></p>
+            <p class="small muted">Pagamento: ${r.payment_method === "CARD" ? "cartão" : r.payment_method === "BOLETO" ? "boleto" : "Pix"} · ${r.payment_status === "SIMULATED_APPROVED" ? "aprovado" : r.payment_status}</p>
+            ${r.platform_fee > 0 ? html`<p class="small muted">Comissão da plataforma (1%): ${money(r.platform_fee)}</p>` : ""}</div>
             ${r.can_cancel ? html`<button class="btn-danger" type="button" data-cancel="${r.id}">Cancelar</button>` : (["PENDING", "CONFIRMED"].includes(r.status) && new Date(r.starts_at) > new Date() ? html`<span class="small muted">Fora da janela de cancelamento</span>` : "")}
             ${r.status === "COMPLETED" && !r.has_review ? html`<button class="btn-primary sm" type="button" data-review="${r.id}">Avaliar</button>` : ""}</article>`)}</div>`
             : emptyState({ icon: "🎟️", title: tab === "upcoming" ? "Nenhuma reserva próxima" : "Nada por aqui", text: "Encontre um local ou evento e reserve sua próxima aventura.", action: html`<a class="btn-primary sm" href="#/locais">Explorar locais</a>` }));

@@ -20,12 +20,15 @@ def sport_dict(s):
         "difficulty": s.difficulty, "intensity": s.intensity, "environment": s.environment, "focus": s.focus,
         "modality": s.modality, "is_featured": s.is_featured,
         "category": {"id": s.category.id, "name": s.category.name, "slug": s.category.slug, "icon": s.category.icon},
+        "categories": [{"id": c.id, "name": c.name, "slug": c.slug, "icon": c.icon}
+                       for c in s.categories],
     }
 
 
 def company_dict(c):
     return {"id": c.id, "name": c.name, "description": c.description, "logo_url": c.logo_url,
-            "contact_email": c.contact_email, "phone": c.phone}
+            "contact_email": c.contact_email, "phone": c.phone,
+            "verification_status": c.verification_status}
 
 
 def user_dict(u, private=False):
@@ -49,12 +52,20 @@ def location_dict(loc, rating=(None, 0), detail=False):
         "photos": [{"url": p.url, "alt": p.alt} for p in loc.photos],
         "accepts_reservations": loc.accepts_reservations,
         "opening_status": loc.opening_status(now_local()),
+        "experience_type": loc.experience_type, "booking_mode": loc.booking_mode,
+        "duration_minutes": loc.duration_minutes, "audience": loc.audience,
+        "age_min": loc.age_min, "age_max": loc.age_max,
+        "equipment_included": loc.equipment_included,
+        "has_accessibility_info": bool(loc.accessibility_notes),
+        "has_safety_info": bool(loc.safety_notes),
     }
     if detail:
         d.update({
             "description": loc.description, "capacity": loc.capacity, "slot_minutes": loc.slot_minutes,
-            "opening_time": loc.opening_time.strftime("%H:%M"), "closing_time": loc.closing_time.strftime("%H:%M"),
+            "opening_time": loc.opening_time.strftime("%H:%M") if loc.opening_time else None,
+            "closing_time": loc.closing_time.strftime("%H:%M") if loc.closing_time else None,
             "open_days": loc.open_days_list, "is_active": loc.is_active,
+            "accessibility_notes": loc.accessibility_notes, "safety_notes": loc.safety_notes,
             "company": ({"id": loc.company.id, "name": loc.company.name, "logo_url": loc.company.logo_url}
                         if loc.company else None),
         })
@@ -80,6 +91,8 @@ def reservation_dict(r, include_user=False, cancel_window_hours=24):
     d = {
         "id": r.id, "code": r.code, "status": r.status, "starts_at": iso_local(r.starts_at),
         "party_size": r.party_size, "unit_price": _num(r.unit_price), "total_price": _num(r.total_price),
+        "platform_fee": _num(r.platform_fee), "payment_method": r.payment_method,
+        "payment_status": r.payment_status,
         "notes": r.notes, "created_at": iso_utc(r.created_at), "cancelled_at": iso_utc(r.cancelled_at),
         "cancelled_by": r.cancelled_by, "can_cancel": can_cancel,
         "has_review": r.review is not None,

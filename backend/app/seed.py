@@ -1,29 +1,113 @@
 """Dados de desenvolvimento. Idempotente: pode rodar várias vezes (get-or-create por chave natural)."""
-from datetime import datetime, time, timedelta
+from datetime import time
 import re
 import unicodedata
 
 from sqlalchemy import text
 
 from .extensions import db
-from .models import (Category, Company, Event, Location, LocationPhoto, Notification, Reservation, Review, Role,
-                     Sport, User)
-from .utils.timeutil import now_local
+from .models import (Category, Company, Event, Location, LocationPhoto, Notification, Product, Reservation, Review,
+                     Role, Sport, User)
+from .catalog_data import CATALOG_ITEMS
 
 CATEGORIES = [
-    ("Água", "agua", "🌊", "Surf, rafting, kitesurf e muito mais."),
-    ("Aventura", "aventura", "🏔️", "Escalada, parapente, paraquedismo e montanhismo."),
-    ("Urbano", "urbano", "🛹", "Skate, BMX, parkour e outras modalidades."),
-    ("Velocidade", "velocidade", "🚴", "MTB, downhill e esportes de alta velocidade."),
+    ("Jogos de quadra", "jogos-de-quadra", "🏟️", "Esportes coletivos, raquetes e modalidades praticadas em quadra ou campo."),
+    ("Jogos de mesa", "jogos-de-mesa", "🎱", "Jogos de tabuleiro, cartas, bilhar, dardos e tênis de mesa."),
+    ("Aventuras", "aventuras", "🧗", "Trilhas, esportes ao ar livre, aventuras radicais e experiências na natureza."),
+    ("Esportes variados", "esportes-variados", "🏅", "Lutas, treinamento, boliche, golfe, dança e outras modalidades."),
 ]
+
+# Formas específicas do mesmo esporte são reunidas na modalidade geral.
+SPORT_ALIASES = {
+    "futebol-de-campo": "Futebol", "futebol-society": "Futebol", "futebol-de-areia": "Futebol",
+    "futebol-7": "Futebol", "futsal": "Futebol",
+    "flag-football": "Futebol americano",
+    "basquete-3x3": "Basquete",
+    "volei-de-quadra": "Vôlei", "volei-de-praia": "Vôlei",
+    "rugby-sevens": "Rugby", "handebol-de-praia": "Handebol",
+    "hoquei-sobre-grama": "Hóquei", "hoquei-indoor": "Hóquei", "hoquei-sobre-patins": "Hóquei",
+    "hoquei-no-gelo": "Hóquei",
+    "tenis-de-mesa": "Tênis de mesa", "ping-pong": "Tênis de mesa",
+    "bilhar-competitivo": "Bilhar", "sinuca": "Bilhar", "snooker": "Bilhar",
+    "boliche-competitivo": "Boliche", "minigolfe": "Golfe", "footgolf": "Golfe",
+    "tiro-com-arco-recreativo": "Tiro com arco", "tiro-com-arco-competitivo": "Tiro com arco",
+    "tiro-esportivo-competitivo": "Tiro esportivo",
+    "natacao-em-aguas-abertas": "Natação", "natacao-com-nadadeiras": "Natação",
+    "mergulho-autonomo-scuba-diving": "Mergulho", "mergulho-livre-freediving": "Mergulho",
+    "apneia-esportiva": "Mergulho", "surfe": "Surf", "longboard-surf": "Surf",
+    "stand-up-paddle-sup": "Stand up paddle", "stand-up-paddle": "Stand up paddle",
+    "caiaque-maritimo": "Caiaque", "passeio-de-caiaque-em-rios": "Caiaque",
+    "canoagem-oceanica": "Canoagem", "pesca-em-alto-mar": "Pesca esportiva", "pesca-com-fly": "Pesca esportiva",
+    "trilha-hiking": "Trilha", "trekking": "Trilha", "travessias-de-montanha": "Travessia de montanha",
+    "travessias-guiadas": "Travessia de montanha", "alpinismo": "Escalada",
+    "escalada-esportiva": "Escalada", "escalada-tradicional": "Escalada", "escalada-indoor": "Escalada",
+    "escalada-em-gelo": "Escalada", "escalada-no-gelo": "Escalada", "boulder": "Escalada",
+    "rapel-em-cachoeira": "Rapel", "rapel-em-pontes-ou-estruturas": "Rapel",
+    "canyoning-guiado": "Canyoning", "canionismo": "Canyoning",
+    "downhill": "MTB", "mountain-bike": "MTB", "passeio-de-mtb": "MTB", "passeio-de-mountain-bike": "MTB",
+    "bungee-jumping": "Bungee jump", "rope-jumping": "Bungee jump", "pendulo-humano": "Bungee jump",
+    "paraquedismo-duplo": "Paraquedismo", "salto-duplo-de-paraquedas": "Paraquedismo",
+    "tunel-de-vento": "Voo indoor", "parapente-duplo": "Parapente",
+    "asa-delta-com-instrutor": "Asa-delta", "voo-de-balao": "Balonismo",
+    "tirolesa-gigante": "Tirolesa", "super-tirolesa": "Tirolesa", "quadriciclo-atv": "Quadriciclo",
+    "passeio-de-quadriciclo": "Quadriciclo", "passeio-4x4": "Off-road", "passeio-off-road": "Off-road",
+    "corrida-de-drones-fpv": "Corrida de drones", "corrida-de-drones": "Corrida de drones",
+    "passeio-de-jet-ski": "Jet ski", "supercross": "Motocross",
+    "passeio-de-buggy": "Buggy",
+    "passeio-de-barco-em-rios": "Passeio de barco",
+    "passeio-de-barco-em-cachoeiras-quando-permitido": "Passeio de barco",
+    "salto-duplo-de-paraquedas": "Paraquedismo",
+    "parkour-recreativo": "Parkour", "corrida-de-obstaculos-recreativa": "Corrida de obstáculos",
+    "maratona-e-meia-maratona": "Corrida de rua", "corrida-de-revezamento": "Corrida de rua",
+    "orientacao-recreativa": "Orientação", "orientacao-esportiva": "Orientação",
+    "xadrez-esportivo": "Xadrez", "ginastica-artistica": "Ginástica", "ginastica-ritmica": "Ginástica",
+    "ginastica-acrobatica": "Ginástica", "ginastica-de-trampolim": "Ginástica",
+    "spinning": "Ciclismo indoor", "indoor-cycling": "Ciclismo indoor",
+    "camping-tradicional": "Camping", "acampamento-selvagem-com-guia": "Camping",
+    "camping-em-montanha": "Camping", "camping-em-praia": "Camping", "acampamento-de-aventura": "Camping",
+    "hipismo": "Equitação", "passeio-a-cavalo": "Equitação", "cavalgada-em-trilha": "Equitação",
+    "salto-equestre": "Equitação", "adestramento-equestre": "Equitação",
+    "concurso-completo-de-equitacao": "Equitação", "enduro-equestre": "Equitação",
+    "polo-equestre": "Equitação", "laco-esportivo": "Equitação",
+    "provas-de-tres-tambores": "Equitação", "redeas": "Equitação",
+    "danca-de-salao": "Dança", "hip-hop": "Dança", "breakdance": "Dança",
+    "danca-contemporanea": "Dança", "jazz-dance": "Dança", "ballet": "Dança",
+    "pole-dance-esportivo": "Dança", "danca-acrobatica": "Dança", "danca-urbana": "Dança",
+    "salsa": "Dança", "bachata": "Dança", "forro": "Dança", "tango": "Dança",
+    "k-pop-dance": "Dança", "danca-aerea": "Dança", "zumba": "Dança",
+    "acrobacia-de-solo": "Acrobacia", "tecido-acrobatico": "Acrobacia",
+    "lira-aerea": "Acrobacia", "trapezio": "Acrobacia",
+    "esqui-alpino": "Esqui", "esqui-cross-country": "Esqui", "freeski": "Esqui",
+    "corrida-de-obstaculos": "Corrida de obstáculos",
+    "boliche-competitivo": "Boliche", "kart-indoor": "Kart", "kart-outdoor": "Kart",
+    "kart-profissional": "Kart", "bmx-freestyle": "BMX", "bmx-racing": "BMX",
+    "downhill-mtb": "MTB", "enduro-mtb": "MTB", "cross-country-mtb": "MTB",
+    "skate-street": "Skate", "skate-park": "Skate", "skate-vertical-vert": "Skate",
+    "patinacao-inline": "Patinação", "patinacao-artistica": "Patinação",
+    "patinacao-de-velocidade": "Patinação", "patinacao-recreativa": "Patinação",
+    "caminhada-ecologica": "Trilha", "caminhada-noturna": "Trilha",
+    "caminhada-de-longa-distancia": "Trilha", "trilha-hiking": "Trilha",
+    "trilha-trail-running": "Corrida em trilha", "corrida-em-trilha-trail-running": "Corrida em trilha",
+    "parede-de-escalada-recreativa": "Escalada", "arvorismo-infantil": "Arvorismo",
+    "natacao-em-aguas-abertas": "Natação", "nado-artistico": "Natação",
+    "saltos-ornamentais": "Natação", "snorkeling": "Mergulho",
+    "wing-foil": "Windsurf", "wakesurf": "Wakeboard",
+    "automobilismo-de-pista": "Automobilismo", "rallycross": "Rally",
+    "track-day": "Automobilismo", "arrancada": "Automobilismo", "drift": "Automobilismo",
+    "enduro-de-motocicleta": "Motocross", "trial-de-motocicleta": "Motocross",
+    "passeio-de-jet-ski": "Jet ski", "utv-off-road": "Off-road", "passeio-4x4": "Off-road",
+    "observacao-de-fauna": "Observação de animais", "observacao-de-aves": "Observação de animais",
+    "exploracao-de-cavernas": "Espeleologia", "corrida-de-revezamento": "Corrida de rua",
+    "maratona-e-meia-maratona": "Corrida de rua", "corrida-de-obstaculos-recreativa": "Corrida de obstáculos",
+}
 # nome, categoria, descrição, dificuldade, intensidade, ambiente, foco, modalidade, destaque, imagem
 SPORTS = [
-    ("Surf", "agua", "Deslize pelas ondas e desafie seus limites.", "medium", 3, "water", "technique", "individual", True, "assets/imagens/surf.jpg"),
+    ("Surf", "agua", "Deslize pelas ondas e desafie seus limites.", "medium", 3, "water", "technique", "individual", True, "assets/imagens/itauna-surf.jpeg"),
     ("Kitesurf", "agua", "Use a força do vento para voar sobre a água.", "hard", 4, "water", "speed", "individual", False, None),
-    ("Escalada", "aventura", "Supere obstáculos e conquiste novas alturas.", "hard", 3, "land", "technique", "individual", True, "assets/imagens/climbing.jpg"),
+    ("Escalada", "aventura", "Supere obstáculos e conquiste novas alturas.", "hard", 3, "land", "technique", "individual", True, "assets/imagens/pico-parana.jpeg"),
     ("Paraquedismo", "aventura", "A queda livre mais famosa do mundo, com instrutor.", "medium", 5, "air", "speed", "both", False, None),
     ("Parapente", "aventura", "Voe em silêncio e admire a paisagem do alto.", "medium", 4, "air", "balanced", "individual", False, None),
-    ("Skate", "urbano", "Manobras, velocidade e criatividade.", "medium", 3, "land", "technique", "individual", True, "assets/imagens/skate.jpg"),
+    ("Skate", "urbano", "Manobras, velocidade e criatividade.", "medium", 3, "land", "technique", "individual", True, "assets/imagens/esportes/skate.svg"),
     ("BMX", "urbano", "Saltos e manobras sobre duas rodas.", "medium", 4, "land", "technique", "individual", False, None),
     ("Parkour", "urbano", "Mova-se livremente superando obstáculos urbanos.", "hard", 4, "land", "technique", "both", False, None),
     ("MTB", "velocidade", "Trilhas, subidas e descidas de mountain bike.", "medium", 3, "land", "speed", "both", False, None),
@@ -36,6 +120,12 @@ SPORTS = [
     ("Rapel", "aventura", "Descida vertical com técnicas e equipamentos específicos.", "hard", 4, "land", "technique", "both", False, None),
     ("Quadriciclo", "velocidade", "Passeios guiados em quadriciclo por rotas autorizadas.", "medium", 4, "land", "speed", "both", False, None),
     ("Voo indoor", "aventura", "Experiência de voo em túnel de vento vertical.", "easy", 3, "air", "balanced", "both", False, None),
+    ("Futebol", "quadras-equipes", "Jogue em campo ou quadra, em partidas recreativas e torneios.", "medium", 3, "land", "balanced", "group", True, "assets/imagens/esportes/futebol.svg"),
+    ("Futsal", "quadras-equipes", "Partidas rápidas em quadra para reunir o time.", "medium", 4, "land", "speed", "group", False, "assets/imagens/esportes/futsal.svg"),
+    ("Vôlei", "quadras-equipes", "Esporte coletivo para quadras, areia e espaços escolares.", "medium", 3, "land", "technique", "group", True, "assets/imagens/esportes/volei.svg"),
+    ("Basquete", "quadras-equipes", "Treinos, partidas e desafios de arremesso em quadra.", "medium", 4, "land", "technique", "group", False, "assets/imagens/esportes/basquete.svg"),
+    ("Tênis", "quadras-equipes", "Partidas individuais ou em duplas em quadras preparadas.", "medium", 3, "land", "technique", "both", False, "assets/imagens/esportes/tenis.svg"),
+    ("Beach tennis", "quadras-equipes", "Jogue em equipe na areia e aproveite partidas descontraídas.", "easy", 3, "land", "balanced", "both", False, "assets/imagens/esportes/beach-tennis.svg"),
 ]
 USERS = [
     ("Admin Adrenaline", "admin@adrenaline.dev", "Admin@123", Role.ADMIN, "São Paulo"),
@@ -43,55 +133,115 @@ USERS = [
     ("Rafael Nunes", "usuario2@adrenaline.dev", "Usuario@123", Role.USER, "Campinas"),
     ("Maré Alta Aventuras", "empresa@adrenaline.dev", "Empresa@123", Role.COMPANY, "Ubatuba"),
     ("Pico Vertical", "empresa2@adrenaline.dev", "Empresa@123", Role.COMPANY, "São Paulo"),
+    ("Arena Bairro a Bairro", "empresa3@adrenaline.dev", "Empresa@123", Role.COMPANY, "São Paulo"),
 ]
 COMPANIES = {
     "empresa@adrenaline.dev": ("Maré Alta Aventuras", "Escola de surf, rafting e experiências na água e na natureza."),
     "empresa2@adrenaline.dev": ("Pico Vertical", "Escalada, skate e esportes urbanos na cidade e no interior."),
+    "empresa3@adrenaline.dev": ("Arena Bairro a Bairro", "Espaços esportivos fictícios para partidas e treinos de bairro."),
 }
-# empresa, nome, descrição, endereço, cidade, UF, lat, lng, preço, abre, fecha, capacidade, esportes, foto
-LOCATIONS = [
-    ("empresa@adrenaline.dev", "Maré Alta Surf School", "Aulas de surf para todos os níveis com instrutores certificados, pranchas e lycras inclusas.", "Praia do Félix, s/n", "Ubatuba", "SP", -23.3720, -44.9830, 180, "07:00", "17:00", 12, ["Surf"], "assets/imagens/surf.jpg"),
-    ("empresa@adrenaline.dev", "Corredeiras do Vale", "Descida de rafting no rio Jacaré-Pepira com guias experientes e almoço opcional.", "Estrada do Rio, km 8", "Brotas", "SP", -22.2825, -48.1256, 220, "08:00", "16:00", 24, ["Rafting", "MTB"], None),
-    ("empresa@adrenaline.dev", "Vento Sul Kite Center", "Escola e aluguel de equipamentos de kitesurf em uma das melhores raias do Sul.", "Av. Campeche, 1200", "Florianópolis", "SC", -27.6700, -48.4900, 320, "09:00", "18:00", 8, ["Kitesurf"], None),
-    ("empresa2@adrenaline.dev", "Pico Vertical Climbing Gym", "Ginásio de escalada indoor com paredes de boulder e corda, aulas para iniciantes.", "Rua Augusta, 1800", "São Paulo", "SP", -23.5560, -46.6620, 70, "10:00", "22:00", 30, ["Escalada"], "assets/imagens/climbing.jpg"),
-    ("empresa2@adrenaline.dev", "Concreto Skate Park", "Pista de street e bowl com aulas e aluguel de equipamentos de proteção.", "Av. Paulista, 900 (subsolo)", "São Paulo", "SP", -23.5614, -46.6559, 35, "09:00", "21:00", 40, ["Skate", "BMX"], "assets/imagens/skate.jpg"),
-    ("empresa2@adrenaline.dev", "Céu Aberto Voo Livre", "Voos duplos de parapente com instrutor, rampa com vista para o vale.", "Pedra do Baú, acesso 2", "São Bento do Sapucaí", "SP", -22.6903, -45.7345, 450, "08:00", "15:00", 10, ["Parapente"], None),
-    ("empresa2@adrenaline.dev", "Salto Alto Paraquedismo", "Salto duplo a 4.000 m com instrutor, vídeo e fotos opcionais.", "Aeródromo de Boituva", "Boituva", "SP", -23.2858, -47.6790, 650, "08:00", "16:00", 16, ["Paraquedismo"], None),
-]
-
-# Atrações editoriais coletadas para o MVP. Não representam parceiros confirmados:
-# ficam sem empresa e sem reserva até que o operador reivindique/valide o cadastro.
+# Atrações públicas usadas no catálogo do MVP.
 # Tupla: nome, descrição, cidade, UF, esporte, preço numérico (opcional), texto de preço,
 # abertura, fechamento, dias ISO, foto relativa.
 PUBLIC_ATTRACTIONS = [
-    ("Centro Nacional de Paraquedismo", "Polo de saltos duplos em Boituva. Pacotes informados: R$ 549 a R$ 1.399 ou mais, conforme fotos e filmagem. Horários fornecidos variam entre dias úteis e fins de semana; confirmar com o operador.", "Boituva", "SP", "Paraquedismo", 549, "A partir de R$ 549", None, None, None, None),
-    ("Parque Gasper", "Parque de aventura em Bento Gonçalves. Bungee jump e tirolesa. Valor informado para o salto: cerca de R$ 250, com gravação opcional. Horário fornecido: quarta a domingo, 09:00–18:00.", "Bento Gonçalves", "RS", "Bungee jump", 250, "A partir de R$ 250", "09:00", "18:00", "3,4,5,6,7", "assets/imagens/parque-gasper.jpeg"),
-    ("EcoaBrotas", "A imagem fornecida mostra uma descida de rafting identificada como EcoaBrotas. Valores, horários e operador devem ser confirmados antes de habilitar reserva.", "Brotas", "SP", "Rafting", None, None, None, None, None, "assets/imagens/ecoabrotas.jpeg"),
-    ("Parque Nacional da Serra dos Órgãos", "Área natural para trilhas e montanhismo. Consulte as regras oficiais do parque para acesso, horários e condições das trilhas.", "Teresópolis", "RJ", "Trekking", None, None, None, None, None, "assets/imagens/serra-dos-orgaos.jpeg"),
-    ("Rapel em Brotas", "A foto fornecida mostra uma atividade de rapel em Brotas. Operador, valor, endereço e disponibilidade devem ser confirmados antes de publicar como experiência reservável.", "Brotas", "SP", "Rapel", None, None, None, None, None, "assets/imagens/brotas-rapel.jpeg"),
-    ("Itaúna — Surf", "Praia de surf em Saquarema. O acesso à praia é público; escolas locais informam aulas avulsas de R$ 80 a R$ 150, geralmente com prancha e lycra. Horário de escola deve ser confirmado.", "Saquarema", "RJ", "Surf", 80, "Aulas a partir de R$ 80", None, None, None, "assets/imagens/itauna-surf.jpeg"),
-    ("Parque Nacional da Chapada Diamantina", "Destino de trekking, travessias e cachoeiras. Acesso ao parque informado como gratuito; guias locais: aproximadamente R$ 200 a R$ 500 por dia, conforme roteiro e grupo. Confirmar regras e acesso de cada trilha.", "Palmeiras", "BA", "Trekking", None, "Acesso gratuito; guia a partir de R$ 200/dia", None, None, None, "assets/imagens/chapada-diamantina.jpeg"),
-    ("Pico Paraná", "Trilhas e montanhismo na região do ponto mais alto do Sul do Brasil. Acesso informado como gratuito; apoio de guia é recomendado. Início cedo por segurança, sem horário oficial confirmado.", "Antonina", "PR", "Trekking", 0, "Acesso às trilhas informado como gratuito", None, None, None, "assets/imagens/pico-parana.jpeg"),
-    ("Kitesurf em Jericoacoara", "Escolas locais oferecem aulas de kitesurf. Cursos informados entre R$ 1.200 e R$ 2.500; aluguel de equipamento entre R$ 200 e R$ 400 por diária. Horário informado para escolas: diariamente, 08:00–22:00.", "Jijoca de Jericoacoara", "CE", "Kitesurf", 1200, "Cursos a partir de R$ 1.200", "08:00", "22:00", "1,2,3,4,5,6,7", None),
-    ("Noronha Diver", "Operadora de mergulho em Fernando de Noronha. Batismos e saídas guiadas informados entre R$ 600 e R$ 900; taxas ambientais podem ser cobradas à parte. Horário informado: diariamente, 10:00–20:00. Credenciais precisam de confirmação do operador.", "Fernando de Noronha", "PE", "Mergulho", 600, "Saídas a partir de R$ 600", "10:00", "20:00", "1,2,3,4,5,6,7", "assets/imagens/noronha-diver.jpeg"),
-    ("ScubaMinas", "Escola e operadora de mergulho na região do Lago de Furnas. Cursos informados entre R$ 1.500 e R$ 2.500. Atendimento indicado de segunda a sexta, 08:00–17:00; atividades de fim de semana sob agendamento.", "São José da Barra", "MG", "Mergulho", 1500, "Cursos a partir de R$ 1.500", "08:00", "17:00", "1,2,3,4,5", "assets/imagens/scubaminas.jpeg"),
-    ("Passeio de Balão Boituva", "Voos panorâmicos ao amanhecer. Valores informados entre R$ 450 e R$ 750 por pessoa; saídas dependem das condições de vento e confirmação do operador.", "Boituva", "SP", "Balonismo", 450, "Voos a partir de R$ 450 por pessoa", None, None, None, "assets/imagens/balao-boituva.jpeg"),
-    ("Brasil Raft Park", "Parque de aventura em Três Coroas, com rafting e outras atividades. Rafting informado entre R$ 120 e R$ 200 por participante. Horário informado: diariamente, 08:00–20:00.", "Três Coroas", "RS", "Rafting", 120, "Rafting a partir de R$ 120 por pessoa", "08:00", "20:00", "1,2,3,4,5,6,7", None),
-    ("Parque do Balonismo", "Parque municipal em Torres, referência de eventos de balonismo. Entrada informada como gratuita em dias comuns; voos com operadores entre R$ 500 e R$ 800. Horário informado: diariamente, 08:00–18:00.", "Torres", "RS", "Balonismo", 0, "Parque gratuito; voos a partir de R$ 500", "08:00", "18:00", "1,2,3,4,5,6,7", "assets/imagens/parque-balonismo.jpeg"),
-    ("iFLY São Paulo", "Centro de voo indoor em túnel de vento. Pacotes para iniciantes informados entre R$ 250 e R$ 600. Horários variam conforme o dia; confirmar agenda antes da visita.", "São Paulo", "SP", "Voo indoor", 250, "Pacotes a partir de R$ 250", None, None, None, None),
-    ("Parque Nacional de Aparados da Serra", "Trilhas de borda de cânion na região de Cambará do Sul. Ingresso informado entre R$ 90 e R$ 100; guia local entre R$ 150 e R$ 300 por grupo. Horário informado: terça a domingo, 08:00–17:00.", "Cambará do Sul", "RS", "Trekking", 90, "Ingresso a partir de R$ 90", "08:00", "17:00", "2,3,4,5,6,7", None),
-    ("QuadriTour", "Passeios guiados de quadriciclo em Jijoca de Jericoacoara. Roteiros informados entre R$ 300 e R$ 600 por veículo, com capacidade informada de até duas pessoas. Saídas diurnas devem ser confirmadas.", "Jijoca de Jericoacoara", "CE", "Quadriciclo", 300, "Passeios a partir de R$ 300 por veículo", None, None, None, None),
-    ("Parque Estadual do Ibitipoca", "Trilhas, grutas e piscinas naturais em Lima Duarte. Ingresso informado entre R$ 20 e R$ 40; guias entre R$ 150 e R$ 300 por passeio. Horário informado: terça a domingo, 07:00–17:00.", "Lima Duarte", "MG", "Trekking", 20, "Ingresso a partir de R$ 20", "07:00", "17:00", "2,3,4,5,6,7", None),
-    ("Morro do Pai Inácio", "Subida panorâmica na Chapada Diamantina. Taxa de acesso informada entre R$ 10 e R$ 15. Horário informado: diariamente, 08:00–17:00; a subida é controlada para permitir a descida antes do anoitecer.", "Palmeiras", "BA", "Trekking", 10, "Acesso a partir de R$ 10", "08:00", "17:00", "1,2,3,4,5,6,7", None),
-    ("Cachoeira do Tabuleiro", "Trilhas até a base e o topo da cachoeira em Conceição do Mato Dentro. Entrada informada em torno de R$ 20; guias entre R$ 150 e R$ 250. Horário informado: diariamente, 07:00–16:00.", "Conceição do Mato Dentro", "MG", "Trekking", 20, "Entrada a partir de R$ 20", "07:00", "16:00", "1,2,3,4,5,6,7", None),
+    ("Parque Gasper", "Parque de aventura em Bento Gonçalves com atividades como bungee jump e tirolesa. Consulte as condições de cada experiência antes de reservar.", "Bento Gonçalves", "RS", "Bungee jump", 250, "Bungee jump a partir de R$ 250 por pessoa", "09:00", "17:00", "2,3,4,5,6,7", "assets/imagens/parque-gasper.jpeg"),
+    ("EcoaBrotas", "Experiência de rafting nas corredeiras de Brotas, com descida em grupo e acompanhamento de condutores.", "Brotas", "SP", "Rafting", 150, "Rafting a partir de R$ 150 por pessoa", "08:00", "17:00", "1,2,3,4,5,6,7", "assets/imagens/ecoabrotas.jpeg"),
+    ("Parque Nacional da Serra dos Órgãos", "Área natural para trilhas e montanhismo, com opções de percursos para diferentes níveis de preparo.", "Teresópolis", "RJ", "Trekking", 0, "Entrada a partir de R$ 0 por pessoa", "07:00", "15:00", "2,3,4,5,6,7", "assets/imagens/serra-dos-orgaos.jpeg"),
+    ("Rapel em Brotas", "Descida de rapel em cenário natural na região de Brotas. Consulte os requisitos e equipamentos necessários para a atividade.", "Brotas", "SP", "Rapel", 180, "Rapel a partir de R$ 180 por pessoa", "08:00", "17:00", "1,2,3,4,5,6,7", "assets/imagens/brotas-rapel.jpeg"),
+    ("Itaúna — Surf", "Aulas de surf em Saquarema para quem quer aprender ou desenvolver sua prática no mar.", "Saquarema", "RJ", "Surf", 80, "Aulas a partir de R$ 80 por pessoa", "06:00", "16:00", "1,2,3,4,5,6,7", "assets/imagens/itauna-surf.jpeg"),
+    ("Parque Nacional da Chapada Diamantina", "Trilhas e passeios pela Chapada Diamantina, entre grutas, rios, cachoeiras e paisagens de serra.", "Palmeiras", "BA", "Trekking", 200, "Passeios a partir de R$ 200 por pessoa", "06:00", "14:00", "1,2,3,4,5,6,7", "assets/imagens/chapada-diamantina.jpeg"),
+    ("Pico Paraná", "Trilha e montanhismo em uma das principais montanhas do Paraná. Planeje a subida e confira as condições do percurso.", "Antonina", "PR", "Trekking", 0, "Acesso a partir de R$ 0 por pessoa", "04:00", "08:00", "1,2,3,4,5,6,7", "assets/imagens/pico-parana.jpeg"),
+    ("Noronha Diver", "Mergulho em Fernando de Noronha para conhecer a vida marinha e as águas do arquipélago.", "Fernando de Noronha", "PE", "Mergulho", 600, "Mergulhos a partir de R$ 600 por pessoa", "07:00", "13:00", "1,2,3,4,5,6,7", "assets/imagens/noronha-diver.jpeg"),
+    ("ScubaMinas", "Mergulho e atividades subaquáticas na região do Lago de Furnas, em São José da Barra.", "São José da Barra", "MG", "Mergulho", 1500, "Cursos a partir de R$ 1.500 por pessoa", "08:00", "16:00", "1,2,3,4,5,6,7", "assets/imagens/scubaminas.jpeg"),
+    ("Passeio de Balão Boituva", "Passeio de balão em Boituva com saídas ao amanhecer, sujeito às condições meteorológicas.", "Boituva", "SP", "Balonismo", 450, "Voos a partir de R$ 450 por pessoa", "05:00", "08:00", "1,2,3,4,5,6,7", "assets/imagens/balao-boituva.jpeg"),
+    ("Parque do Balonismo", "Espaço dedicado ao balonismo e à contemplação dos voos na região de Torres.", "Torres", "RS", "Balonismo", 0, "Entrada a partir de R$ 0 por pessoa", "09:00", "18:00", "1,2,3,4,5,6,7", "assets/imagens/parque-balonismo.jpeg"),
 ]
 
+# Apenas estes locais fictícios antigos são apagados do banco durante a atualização.
+# Locais criados depois pela própria equipe ou por empresas continuam preservados.
+REMOVE_DEMO_LOCATION_NAMES = {
+    "Maré Alta Surf School", "Corredeiras do Vale", "Vento Sul Kite Center",
+    "Pico Vertical Climbing Gym", "Concreto Skate Park", "Céu Aberto Voo Livre",
+    "Salto Alto Paraquedismo", "Quadra Escola Horizonte", "Arena Comunitária Campinas",
+    "Quadra da Praça Central", "Centro Nacional de Paraquedismo", "Kitesurf em Jericoacoara",
+    "Brasil Raft Park", "iFLY São Paulo", "Parque Nacional de Aparados da Serra",
+    "QuadriTour", "Parque Estadual do Ibitipoca", "Morro do Pai Inácio", "Cachoeira do Tabuleiro",
+}
+
 DEMO_COMPANY_PASSWORD = "Empresa@123"
+DEMO_PRODUCTS = [
+    ("Prancha Flow 6'2", "Prancha ilustrativa para surf. Confira medidas e condições com o vendedor.", "Surf", 899.90, "assets/imagens/loja/prancha-flow-6-2.webp", 5),
+    ("Kit de máscara e snorkel", "Kit ilustrativo para atividades aquáticas recreativas.", "Mergulho", 89.90, "assets/imagens/loja/kit-mascara-snorkel.webp", 12),
+    ("Capacete de escalada", "Capacete ilustrativo. Para uso real, verifique ajuste, certificação e estado do equipamento.", "Escalada", 279.90, "assets/imagens/loja/capacete-escalada.jpg", 8),
+    ("Mochila de trekking 35L", "Mochila ilustrativa para trilhas e caminhadas.", "Trekking", 199.90, "assets/imagens/loja/mochila-trekking-35l.jpg", 7),
+    ("Colete para rafting", "Item ilustrativo. Para uso real, confirme tamanho, flutuabilidade e certificação com o operador.", "Rafting", 129.90, "assets/imagens/loja/colete-rafting.jpg", 10),
+    ("Corda para rapel", "Produto demonstrativo. Equipamentos de segurança exigem certificação e inspeção profissional.", "Rapel", 399.90, "assets/imagens/loja/corda-rapel.jpg", 4),
+    ("Bola de futebol", "Bola ilustrativa para partidas recreativas.", "Futebol", 79.90, "assets/imagens/loja/bola-futebol.webp", 20),
+    ("Bola de vôlei", "Bola ilustrativa para treinos e partidas.", "Vôlei", 59.90, "assets/imagens/loja/bola-volei.jpg", 18),
+    ("Bola de basquete", "Bola ilustrativa para treinos em quadra.", "Basquete", 89.90, "assets/imagens/loja/bola-basquete.webp", 15),
+]
 
 
 def _demo_slug(value):
     plain = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:48]
+
+
+def _canonical_sport_name(name):
+    """Normalize a variant into its general catalog modality."""
+    slug = _demo_slug(name)
+    alias = SPORT_ALIASES.get(slug)
+    if alias:
+        return alias
+    # Handles long names whose normalized database slug is limited to 48 characters.
+    for variant, canonical in SPORT_ALIASES.items():
+        if len(variant) > 48 and _demo_slug(variant) == slug:
+            return canonical
+    return name
+
+
+def _sport_category(name):
+    slug = _demo_slug(_canonical_sport_name(name))
+    table_games = ("xadrez", "damas", "bridge", "poker", "bilhar", "tenis-de-mesa", "dardos")
+    court_games = (
+        "futebol", "futebol-americano", "rugby", "basquete", "volei", "futevolei", "handebol",
+        "queimada", "dodgeball", "corfebol", "hoquei", "lacrosse", "polo-aquatico", "beisebol",
+        "softbol", "criquete", "ultimate-frisbee", "kin-ball", "tenis", "beach-tennis", "padel",
+        "pickleball", "badminton", "squash", "racquetball", "frescobol", "peteca", "tamboreu",
+    )
+    if any(slug == term or slug.startswith(term + "-") for term in table_games):
+        return "jogos-de-mesa"
+    if any(slug == term or slug.startswith(term + "-") for term in court_games):
+        return "jogos-de-quadra"
+    adventures = (
+        "surf", "bodyboard", "stand-up-paddle", "caiaque", "canoagem", "barco", "rafting", "mergulho",
+        "nado", "natacao", "vela", "remo", "wakeboard", "esqui-aquatico", "jet-ski", "pesca",
+        "trilha", "trekking", "travessia", "escalada", "rapel", "canyoning", "via-ferrata",
+        "montanhismo", "mtb", "bmx", "skate", "patins", "ciclismo", "paraquedismo", "parapente",
+        "asa-delta", "voo", "balonismo", "bungee", "tirolesa", "quadriciclo", "off-road", "buggy",
+        "motocross", "kart", "rally", "supercross", "motovelocidade", "corrida-de-drones", "paintball",
+        "airsoft", "laser-tag", "gel-blaster", "arvorismo", "circuito-ninja", "parque-de-trampolins",
+        "obstaculos-suspensos", "parkour", "camping", "acampamento", "glamping", "expedicao", "caverna", "cachoeira",
+        "safari", "observacao-de-animais", "turismo-de-aventura", "corridas-de-aventura", "esqui", "snowboard",
+        "snowkite", "snowshoeing", "patinacao-no-gelo", "bobsled", "luge", "skeleton", "biatlo", "trilha-de-moto",
+    )
+    if any(slug == term or slug.startswith(term + "-") for term in adventures):
+        return "aventuras"
+    return "esportes-variados"
+
+
+def _catalog_metadata(name, category_slug):
+    slug = _demo_slug(name)
+    water_terms = ("surf", "nado", "natacao", "mergulho", "caiaque", "canoagem", "rafting", "vela", "remo", "aquatico", "wakeboard")
+    air_terms = ("paraqued", "parapente", "asa-delta", "voo", "balao", "aereo")
+    environment = "water" if any(term in slug for term in water_terms) else ("air" if any(term in slug for term in air_terms) else "land")
+    hard_words = ("paraqued", "alpin", "motocross", "escalada", "tiro-esportivo", "mergulho", "bungee", "rally", "boxe", "mma")
+    easy_groups = ("boliche", "golfe", "damas", "xadrez", "bridge", "poker")
+    difficulty = "hard" if any(word in slug for word in hard_words) else ("easy" if any(word in slug for word in easy_groups) else "medium")
+    intensity = 5 if any(word in slug for word in ("paraqued", "bungee", "motocross", "rally", "escalada")) else 3
+    modality = "group" if category_slug == "jogos-de-quadra" else "both"
+    focus = "speed" if any(word in slug for word in ("motor", "kart", "corrida", "downhill", "bmx")) else "balanced"
+    return difficulty, intensity, environment, focus, modality
 
 
 def _demo_company_for(name, city, state):
@@ -105,11 +255,12 @@ def _demo_company_for(name, city, state):
         db.session.flush()
     company = Company.query.filter_by(owner_id=owner.id).first()
     if not company:
-        company = Company(owner_id=owner.id, name=(f"DEMO — {name}")[:150],
+        company = Company(owner_id=owner.id, name=(f"DEMO — {name}")[:150], verification_status="DEMO_VERIFIED",
                           description="Empresa fictícia para demonstração do Flowstate; não representa afiliação real.",
                           contact_email=email)
         db.session.add(company)
         db.session.flush()
+    company.verification_status = "DEMO_VERIFIED"
     return company
 
 
@@ -122,8 +273,75 @@ def _get_or_create(model, defaults=None, **keys):
     return obj
 
 
+def _merge_existing_sport_aliases():
+    """Consolidate saved variants without losing their locations, events or interests."""
+    for duplicate in Sport.query.order_by(Sport.id).all():
+        canonical_name = _canonical_sport_name(duplicate.name)
+        if canonical_name == duplicate.name:
+            continue
+        canonical_slug = _demo_slug(canonical_name)
+        canonical = Sport.query.filter_by(name=canonical_name).first()
+        if canonical is None:
+            canonical = Sport.query.filter_by(slug=canonical_slug).first()
+        if canonical is None:
+            duplicate.name = canonical_name
+            duplicate.slug = canonical_slug
+            db.session.flush()
+            continue
+        if canonical.id == duplicate.id:
+            continue
+
+        if not canonical.image_url and duplicate.image_url:
+            canonical.image_url = duplicate.image_url
+        if not canonical.description and duplicate.description:
+            canonical.description = duplicate.description
+        canonical.is_featured = canonical.is_featured or duplicate.is_featured
+
+        for location in Location.query.filter(Location.sports.any(Sport.id == duplicate.id)).all():
+            if canonical not in location.sports:
+                location.sports.append(canonical)
+            location.sports.remove(duplicate)
+        for user in User.query.filter(User.interests.any(Sport.id == duplicate.id)).all():
+            if canonical not in user.interests:
+                user.interests.append(canonical)
+            user.interests.remove(duplicate)
+        for event in Event.query.filter_by(sport_id=duplicate.id).all():
+            event.sport = canonical
+        db.session.flush()
+        db.session.delete(duplicate)
+        db.session.flush()
+
+
 def _t(hhmm):
     return time.fromisoformat(hhmm)
+
+
+def _remove_legacy_demo_locations():
+    locations = Location.query.filter(Location.name.in_(REMOVE_DEMO_LOCATION_NAMES)).all()
+    if not locations:
+        return
+
+    location_ids = [location.id for location in locations]
+    events = Event.query.filter(Event.location_id.in_(location_ids)).all()
+    event_ids = [event.id for event in events]
+    reservations = Reservation.query.filter(
+        Reservation.location_id.in_(location_ids)
+        | Reservation.event_id.in_(event_ids or [-1])
+    ).all()
+    reservation_ids = [reservation.id for reservation in reservations]
+
+    for review in Review.query.filter(
+        Review.location_id.in_(location_ids)
+        | Review.reservation_id.in_(reservation_ids or [-1])
+    ).all():
+        db.session.delete(review)
+    for reservation in reservations:
+        db.session.delete(reservation)
+    for event in events:
+        db.session.delete(event)
+    for location in locations:
+        db.session.delete(location)
+    db.session.flush()
 
 
 def run_seed(reset=False, include_admin=True):
@@ -134,14 +352,75 @@ def run_seed(reset=False, include_admin=True):
         Location.query.delete()
         db.session.commit()
 
+    _remove_legacy_demo_locations()
+
     cats = {slug: _get_or_create(Category, {"name": n, "icon": i, "description": d}, slug=slug)
             for n, slug, i, d in CATEGORIES}
+    _merge_existing_sport_aliases()
     sports = {}
+    sports_by_slug = {}
+    # Reconstrói as relações para manter o seed repetível e migrar o catálogo antigo.
+    db.session.execute(text("DELETE FROM sport_categories"))
+    db.session.expire_all()
     for name, cat, desc, diff, inten, env, focus, mod, feat, img in SPORTS:
-        sports[name] = _get_or_create(Sport, dict(name=name, category_id=cats[cat].id, description=desc, difficulty=diff,
-                                                  intensity=inten, environment=env, focus=focus, modality=mod,
-                                                  is_featured=feat, image_url=img),
-                                      slug=name.lower().replace(" ", "-"))
+        canonical_name = _canonical_sport_name(name)
+        primary_slug = _sport_category(canonical_name)
+        canonical_slug = _demo_slug(canonical_name)
+        sport = sports_by_slug.get(canonical_slug)
+        if sport is None:
+            sport = _get_or_create(Sport, dict(name=canonical_name, category_id=cats[primary_slug].id,
+                                               description=desc, difficulty=diff, intensity=inten,
+                                               environment=env, focus=focus, modality=mod,
+                                               is_featured=feat, image_url=img), slug=canonical_slug)
+            sports_by_slug[canonical_slug] = sport
+        # Preenche imagens/campos editoriais que estavam ausentes em bancos já populados.
+        if not sport.image_url:
+            sport.image_url = img
+        sport.category_id = cats[primary_slug].id
+        sports[name] = sport
+        sports[canonical_name] = sport
+
+    # O nome geral recebe todos os locais e vínculos das versões específicas do catálogo.
+    for section, name in CATALOG_ITEMS:
+        canonical_name = _canonical_sport_name(name)
+        slug = _demo_slug(canonical_name)
+        category_slug = _sport_category(canonical_name)
+        sport = sports_by_slug.get(slug)
+        if sport is None:
+            difficulty, intensity, environment, focus, modality = _catalog_metadata(canonical_name, category_slug)
+            sport = _get_or_create(Sport, {
+                "name": canonical_name, "category_id": cats[category_slug].id,
+                "description": f"Encontre locais, aulas e atividades de {canonical_name} para praticar com a estrutura adequada.",
+                "difficulty": difficulty, "intensity": intensity, "environment": environment,
+                "focus": focus, "modality": modality, "is_featured": False,
+            }, slug=slug)
+            sports_by_slug[slug] = sport
+        elif not sport.image_url:
+            difficulty, intensity, environment, focus, modality = _catalog_metadata(canonical_name, category_slug)
+            sport.environment, sport.difficulty = environment, difficulty
+            sport.intensity, sport.focus, sport.modality = intensity, focus, modality
+        sport.name = canonical_name
+        sport.category_id = cats[category_slug].id
+        sports[name] = sport
+        sports[canonical_name] = sport
+        if cats[category_slug] not in sport.categories:
+            sport.categories.append(cats[category_slug])
+
+    # Conteúdo criado por administradores em categorias antigas continua acessível no novo catálogo.
+    for sport in Sport.query.all():
+        if sport.category_id not in {category.id for category in cats.values()}:
+            category = cats[_sport_category(sport.name)]
+            sport.category = category
+            if category not in sport.categories:
+                sport.categories.append(category)
+        if sport.category not in sport.categories:
+            sport.categories.append(sport.category)
+    for old_category in Category.query.filter(~Category.slug.in_(list(cats))).all():
+        db.session.delete(old_category)
+
+    # Imagens são reservadas para os locais; modalidades ficam sem foto no catálogo.
+    for sport in Sport.query.all():
+        sport.image_url = None
     users = {}
     for name, email, pwd, role, city in USERS:
         if role == Role.ADMIN and not include_admin:
@@ -158,83 +437,63 @@ def run_seed(reset=False, include_admin=True):
 
     companies = {}
     for email, (name, desc) in COMPANIES.items():
-        companies[email] = _get_or_create(Company, {"name": name, "description": desc, "contact_email": email},
+        companies[email] = _get_or_create(Company, {"name": name, "description": desc, "contact_email": email,
+                                                     "verification_status": "DEMO_VERIFIED"},
                                           owner_id=users[email].id)
+        companies[email].verification_status = "DEMO_VERIFIED"
 
-    locs = {}
-    for (owner, name, desc, addr, city, uf, lat, lng, price, op, cl, cap, sp, photo) in LOCATIONS:
-        loc = Location.query.filter_by(name=name).first()
-        if not loc:
-            loc = Location(company_id=companies[owner].id, name=name, description=desc, address=addr, city=city,
-                           state=uf, latitude=lat, longitude=lng, avg_price=price, opening_time=_t(op),
-                           closing_time=_t(cl), capacity=cap, slot_minutes=60, open_days="1,2,3,4,5,6,7")
-            loc.sports = [sports[s] for s in sp]
-            if photo:
-                loc.photos = [LocationPhoto(url=photo, alt=f"Foto de {name}", position=0)]
-            db.session.add(loc)
-            db.session.flush()
-        locs[name] = loc
+    # Catálogo e estoque fictícios para a demonstração do marketplace.
+    for name, description, category, price, image, stock in DEMO_PRODUCTS:
+        product = Product.query.filter_by(name=name).first()
+        if not product:
+            db.session.add(Product(company_id=companies["empresa3@adrenaline.dev"].id, name=name,
+                                   description=description, category=category, price=price,
+                                   image_url=image, stock=stock, is_active=True))
+        else:
+            # Keep the demo catalog current without resetting stock managed in the database.
+            product.description = description
+            product.category = category
+            product.price = price
+            product.image_url = image
 
     for name, desc, city, uf, sport_name, price, price_note, op, cl, days, photo in PUBLIC_ATTRACTIONS:
         loc = Location.query.filter_by(name=name).first()
         if not loc:
             loc = Location(name=name, company_id=None, description=desc, address=None, city=city, state=uf,
                            latitude=None, longitude=None, avg_price=price, price_note=price_note,
-                           opening_time=_t(op) if op else None, closing_time=_t(cl) if cl else None,
-                           open_days=days, capacity=1, slot_minutes=60, accepts_reservations=False, is_active=True)
+                           opening_time=_t(op), closing_time=_t(cl), open_days=days,
+                           capacity=8, slot_minutes=60, accepts_reservations=True, is_active=True)
             db.session.add(loc)
             db.session.flush()
         else:
             loc.description, loc.city, loc.state = desc, city, uf
             loc.address = loc.latitude = loc.longitude = None
             loc.avg_price, loc.price_note = price, price_note
-            loc.opening_time, loc.closing_time = (_t(op) if op else None), (_t(cl) if cl else None)
-            loc.open_days, loc.capacity, loc.accepts_reservations, loc.is_active = days, 1, False, True
+            loc.opening_time, loc.closing_time = _t(op), _t(cl)
+            loc.open_days, loc.capacity, loc.slot_minutes = days, 8, 60
+            loc.accepts_reservations, loc.is_active = True, True
         loc.sports = [sports[sport_name]]
         loc.photos = ([LocationPhoto(url=photo, alt=f"{name} — {sport_name}", position=0)] if photo else [])
         loc.company_id = _demo_company_for(name, city, uf).id
-        # Listings remain editorial/demo entries; only real, configured partners should accept bookings.
-        loc.accepts_reservations = False
-        locs[name] = loc
+        # The seeded catalogue is fictional: every listing accepts demo reservations.
+        loc.accepts_reservations = True
 
-    now = now_local()
-    base = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0)
-    events = [
-        ("Festival de Surf de Ubatuba", "Maré Alta Surf School", "Surf", 10, 9, 60, 40.0, "Campeonato amistoso com baterias para iniciantes e intermediários."),
-        ("Festival de Skate na Paulista", "Concreto Skate Park", "Skate", 14, 14, 120, 25.0, "Best trick, jam de bowl e demonstrações de profissionais."),
-        ("Descida Noturna de Rafting", "Corredeiras do Vale", "Rafting", 21, 17, 24, 260.0, "Experiência especial ao pôr do sol, com jantar incluso."),
-        ("Open de Boulder", "Pico Vertical Climbing Gym", "Escalada", 28, 10, 50, 50.0, "Competição aberta com categorias por nível."),
-        ("Dia de Voo Duplo", "Céu Aberto Voo Livre", "Parapente", 35, 8, 10, 420.0, "Condições ideais previstas; vagas limitadas."),
-    ]
-    for name, locname, sport, days, hour, cap, price, desc in events:
-        if Event.query.filter_by(name=name).first():
-            continue
-        loc = locs[locname]
-        db.session.add(Event(company_id=loc.company_id, location_id=loc.id, sport_id=sports[sport].id, name=name,
-                             description=desc, starts_at=base + timedelta(days=days, hours=hour), capacity=cap,
-                             price=price))
-
-    # Experiências passadas (COMPLETED) para testar avaliações
-    user = users["usuario@adrenaline.dev"]
-    if not Reservation.query.filter_by(code="ADSEED001").first():
-        past = (now - timedelta(days=10)).replace(hour=9, minute=0, second=0)
-        for i, (locname, code) in enumerate([("Maré Alta Surf School", "ADSEED001"), ("Pico Vertical Climbing Gym", "ADSEED002"),
-                                              ("Concreto Skate Park", "ADSEED003")]):
-            loc = locs[locname]
-            db.session.add(Reservation(code=code, user_id=user.id, location_id=loc.id,
-                                       starts_at=past - timedelta(days=i * 3), party_size=2, unit_price=loc.avg_price,
-                                       total_price=loc.avg_price * 2, status="COMPLETED"))
-        other = users["usuario2@adrenaline.dev"]
-        db.session.flush()
-        for code, loc_name, rating, text in [
-            ("ADSEED101", "Maré Alta Surf School", 5, "Instrutores incríveis, aprendi a ficar em pé na primeira aula!"),
-            ("ADSEED102", "Pico Vertical Climbing Gym", 4, "Estrutura excelente, só fica cheio aos sábados."),
-            ("ADSEED103", "Concreto Skate Park", 5, "Pista muito bem cuidada e ótimo ambiente."),
-        ]:
-            loc = locs[loc_name]
-            r = Reservation(code=code, user_id=other.id, location_id=loc.id, starts_at=now - timedelta(days=20),
-                            party_size=1, unit_price=loc.avg_price, total_price=loc.avg_price, status="COMPLETED")
-            db.session.add(r)
-            db.session.flush()
-            db.session.add(Review(user_id=other.id, location_id=loc.id, reservation_id=r.id, rating=rating, comment=text))
+    # In the TCC demo every active location can be reserved. Fill only missing
+    # scheduling data so pre-existing/company-created listings also have slots.
+    for loc in Location.query.filter_by(is_active=True).all():
+        loc.accepts_reservations = True
+        if loc.avg_price is None:
+            loc.avg_price = 0
+        if not loc.price_note:
+            loc.price_note = "Gratuito" if loc.avg_price == 0 else f"A partir de R$ {loc.avg_price}"
+        if not loc.opening_time:
+            loc.opening_time = _t("08:00")
+        if not loc.closing_time:
+            loc.closing_time = _t("18:00")
+        if not loc.open_days:
+            loc.open_days = "1,2,3,4,5,6,7"
+        if not loc.capacity:
+            loc.capacity = 8
+        if not loc.slot_minutes:
+            loc.slot_minutes = 60
     db.session.commit()

@@ -44,6 +44,8 @@ class Company(TimestampMixin, db.Model):
     logo_url = db.Column(db.String(255))
     contact_email = db.Column(db.String(255))
     phone = db.Column(db.String(30))
+    verification_status = db.Column(db.String(24), nullable=False, default="PENDING")
+    demo_verified_at = db.Column(db.DateTime)
     owner = db.relationship("User", back_populates="company")
     locations = db.relationship("Location", back_populates="company")
 

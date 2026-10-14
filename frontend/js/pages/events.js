@@ -1,7 +1,8 @@
 import { api } from "../api.js";
 import { auth, isUser } from "../auth.js";
 import { eventRow } from "../components/cards.js";
-import { emptyState, field, formData, loadInto, media, pager, showFormError, submitting, toast } from "../components/ui.js";
+import { bindPaymentMethodChoices, PAYMENT_METHOD_KEY, paymentMethodChoices } from "../components/payment-methods.js";
+import { emptyState, field, formData, loadInto, media, pager, toast } from "../components/ui.js";
 import { navigate } from "../router.js";
 import { $, fmtDateTime, html, money, mount, qs } from "../utils.js";
 
@@ -14,7 +15,7 @@ export async function renderList({ view, query }) {
             ${field({ name: "date_from", label: "A partir de", type: "date", value: query.date_from || "" })}
             <button class="btn-primary sm" type="submit" style="height:46px">Filtrar</button></form>
         <div id="ev-list" aria-live="polite"></div></section>`);
-    api.get("/sports").then(({ items }) => {
+    api.get("/sports", { per_page: 400 }).then(({ items }) => {
         const sel = $("select[name=sport]", view);
         if (sel) sel.innerHTML = `<option value="">Todos</option>` + items.map((s) => `<option value="${s.id}" ${String(s.id) === query.sport ? "selected" : ""}>${s.name.replace(/</g, "&lt;")}</option>`).join("");
     }).catch(() => {});
@@ -36,6 +37,8 @@ export async function renderDetail({ view, params }) {
     const cancelled = ev.status !== "SCHEDULED";
     const past = new Date(ev.starts_at) <= new Date();
     const closed = cancelled || past || ev.spots_left < 1;
+    const savedMethod = sessionStorage.getItem(PAYMENT_METHOD_KEY);
+    const paymentMethod = ["PIX", "BOLETO", "VISA", "MASTERCARD"].includes(savedMethod) ? savedMethod : "";
     mount(root, html`<p class="crumbs"><a href="#/eventos">Eventos</a> / ${ev.name}</p>
         <div class="detail"><div>
             ${media({ url: ev.image_url, emoji: "🎟️", cls: "sport-image", label: ev.name })}
@@ -49,19 +52,35 @@ export async function renderDetail({ view, params }) {
         <aside class="booking panel"><h2>Participar</h2>
             <p class="price" style="font-size:28px">${money(ev.price)}<span class="muted small" style="font-weight:400"> / pessoa</span></p>
             <p class="small muted" style="margin:6px 0 18px">${closed ? (cancelled ? "Evento cancelado" : past ? "Evento encerrado" : "Vagas esgotadas") : `${ev.spots_left} de ${ev.capacity} vagas disponíveis`}</p>
-            <form id="ev-form" novalidate>${field({ name: "party_size", label: "Pessoas", type: "number", value: "1", attrs: `min="1" max="${Math.min(50, Math.max(ev.spots_left, 1))}"` })}
-            <div class="total-line"><span>Total</span><span id="ev-total">${money(ev.price)}</span></div>
-            <button class="btn-primary" style="width:100%" type="submit" ${closed ? "disabled" : ""}>${auth.user ? "Garantir minha vaga" : "Entrar para participar"}</button></form></aside></div>`);
+            <form id="ev-form" novalidate>${field({ name: "party_size", label: "Quantidade de ingressos", type: "number", value: "1", attrs: `min="1" max="${Math.min(50, Math.max(ev.spots_left, 1))}"` })}
+            <div class="field"><span class="label" style="font-weight:700;font-size:14px;display:block;margin-bottom:7px">Forma de pagamento</span>${paymentMethodChoices(paymentMethod)}</div>
+            <div class="total-line"><span>Total dos ingressos</span><span id="ev-total">${money(ev.price)}</span></div>
+            <p class="small muted">Comissão Flowstate (1%, calculada sobre os ingressos): <strong id="ev-fee">${money(ev.price * 0.01)}</strong>. Descontada do repasse da empresa.</p>
+            <button class="btn-primary" style="width:100%" type="submit" ${closed || !paymentMethod ? "disabled" : ""}>Comprar</button></form></aside></div>`);
     const form = $("#ev-form", view);
-    form.elements.party_size.addEventListener("input", (e) => { $("#ev-total", view).textContent = money(ev.price * (Number(e.target.value) || 0)); });
+    let selectedMethod = paymentMethod;
+    bindPaymentMethodChoices(form, (method) => {
+        selectedMethod = method;
+        sessionStorage.setItem(PAYMENT_METHOD_KEY, method);
+        $("button[type=submit]", form).disabled = closed;
+    });
+    form.elements.party_size.addEventListener("input", (e) => {
+        const total = ev.price * (Number(e.target.value) || 0);
+        $("#ev-total", view).textContent = money(total);
+        $("#ev-fee", view).textContent = money(total * 0.01);
+    });
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        if (!auth.user) return navigate(`/login?next=${encodeURIComponent(`/eventos/${ev.id}`)}`);
+        const data = formData(form);
+        if (!selectedMethod) return toast("Escolha uma forma de pagamento para continuar.", "error");
+        const quantity = Number(data.party_size);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > ev.spots_left) return toast("A quantidade escolhida não está disponível.", "error");
+        sessionStorage.setItem("adrenaline-demo-checkout", JSON.stringify({ type: "reservation", payload: {
+            event_id: ev.id, party_size: quantity, payment_method: selectedMethod,
+        } }));
+        sessionStorage.setItem(PAYMENT_METHOD_KEY, selectedMethod);
+        if (!auth.user) return navigate("/login?next=%2Fpagamento%2Frevisao");
         if (!isUser()) return toast("Apenas contas de usuário podem reservar.", "error");
-        try {
-            await submitting($("button", form), () => api.post("/reservations", { event_id: ev.id, party_size: Number(formData(form).party_size) }));
-            toast("Vaga garantida! 🎉", "success");
-            navigate("/minhas-reservas");
-        } catch (err) { showFormError(form, err); if (err.code === "insufficient_capacity") toast(err.message, "error"); }
+        navigate("/pagamento/revisao");
     });
 }

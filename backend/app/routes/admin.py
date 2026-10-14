@@ -81,10 +81,11 @@ def create_sport():
         "is_featured": bool(v.boolean("is_featured", default=False)),
     }
     v.raise_if_errors()
-    get_or_404(Category, category_id, "Categoria não encontrada.")
+    category = get_or_404(Category, category_id, "Categoria não encontrada.")
     if Sport.query.filter_by(slug=slugify(name)).first():
         raise ApiError(409, "duplicate", "Esporte já existe.")
     s = Sport(name=name, slug=slugify(name), category_id=category_id, **fields)
+    s.categories = [category]
     db.session.add(s)
     db.session.commit()
     return jsonify(sport_dict(s)), 201

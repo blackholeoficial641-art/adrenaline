@@ -5,7 +5,7 @@ import { setToken } from "./session.js";
 import { toast } from "./components/ui.js";
 import { $ } from "./utils.js";
 
-const page = (file, name = "render") => () => import(`./pages/${file}.js`).then((m) => m[name]);
+const page = (file, name = "render") => () => import(`./pages/${file}.js?v=20261014-checkout`).then((m) => m[name]);
 const USER = "USER", COMPANY = "COMPANY";
 
 route("/", page("home"));
@@ -17,6 +17,11 @@ route("/locais", page("locations", "renderList"));
 route("/locais/:id", page("locations", "renderDetail"));
 route("/eventos", page("events", "renderList"));
 route("/eventos/:id", page("events", "renderDetail"));
+route("/loja", page("marketplace", "renderShop"));
+route("/pagamento", page("payment", "renderPayment"), { auth: USER });
+route("/pagamento/revisao", page("payment", "renderReview"), { auth: USER });
+route("/pagamento/provedor", page("payment", "renderProvider"), { auth: USER });
+route("/pagamento/aguarde", page("payment", "renderWaiting"), { auth: USER });
 route("/pesquisa", page("search"));
 route("/explorar", page("search"));
 route("/mapa", page("locations", "renderMap"));
@@ -27,6 +32,7 @@ route("/notificacoes", page("account", "renderNotifications"), { auth: true });
 route("/empresa", page("company", "renderDashboard"), { auth: COMPANY });
 route("/empresa/local", page("company", "renderLocais"), { auth: COMPANY });
 route("/empresa/reservas", page("company", "renderReservas"), { auth: COMPANY });
+route("/empresa/assistente", page("company", "renderAssistant"), { auth: COMPANY });
 route("/empresa/eventos", page("company", "renderEventos"), { auth: COMPANY });
 route("/empresa/avaliacoes", page("company", "renderAvaliacoes"), { auth: COMPANY });
 

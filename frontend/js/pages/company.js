@@ -3,7 +3,7 @@ import { statusBadge } from "../components/cards.js";
 import { confirmDialog, emptyState, errorState, field, formData, loading, loadInto, openModal, pager, showFormError, stars, submitting, toast } from "../components/ui.js";
 import { $, $$, RES_STATUS, WEEKDAYS, fmtDateTime, html, money, mount, qs } from "../utils.js";
 
-const TABS = [["/empresa", "Visão geral"], ["/empresa/local", "Meus locais"], ["/empresa/reservas", "Reservas"], ["/empresa/eventos", "Eventos"], ["/empresa/avaliacoes", "Avaliações"]];
+const TABS = [["/empresa", "Visão geral"], ["/empresa/local", "Meus locais"], ["/empresa/reservas", "Reservas"], ["/empresa/assistente", "Assistente"], ["/empresa/eventos", "Eventos"], ["/empresa/avaliacoes", "Avaliações"]];
 
 function shell(view, active, title, actions = "") {
     mount(view, html`<section class="page"><div class="page-head row between"><div><p class="subtitle">PAINEL DA EMPRESA</p><h1>${title}</h1></div>${actions}</div>
@@ -24,12 +24,28 @@ export async function renderDashboard({ view }) {
             <div class="stat"><strong>${d.stats.upcoming_events}</strong><span>Eventos agendados</span></div>
             <div class="stat"><strong>${d.stats.locations}</strong><span>Locais ativos</span></div>
             <div class="stat"><strong>${d.stats.rating ?? "—"}</strong><span>Nota média (${d.stats.reviews} aval.)</span></div></div>
+        ${d.company.verification_status === "DEMO_VERIFIED" ? html`<div class="verification-box verified"><strong>✅ Empresa verificada para demonstração</strong><p class="small">Esta marca é fictícia e não representa uma verificação oficial de identidade.</p></div>`
+            : html`<div class="verification-box"><h2>Validação demonstrativa da empresa</h2>
+                <p>Em um serviço real, a identidade seria validada por um fluxo seguro. Nesta versão de TCC, use apenas dados fictícios: o CPF e o arquivo abaixo ficam somente no navegador e <strong>não são enviados nem salvos</strong>.</p>
+                <div class="form-grid">${field({ name: "demo_cpf", label: "CPF fictício do responsável", attrs: 'inputmode="numeric" maxlength="14" placeholder="000.000.000-00"', hint: "Não use um CPF real." })}
+                    <div class="field"><label for="demo-doc">Documento fictício (não enviado)</label><input id="demo-doc" type="file" accept=".pdf,image/*"><p class="hint">Não selecione arquivos pessoais reais. Este protótipo não envia documentos.</p></div></div>
+                <label class="chip"><input type="checkbox" id="fake-data-only"> Confirmo que estou usando somente dados fictícios</label>
+                <button class="btn-primary sm" type="button" id="verify-demo" style="margin-top:14px">Simular verificação</button></div>`}
         <div class="row between" style="margin:30px 0 14px"><h2>Reservas recentes</h2><a class="btn-ghost" href="#/empresa/reservas">Ver todas →</a></div>
         ${d.recent_reservations.length ? html`<div class="stack">${d.recent_reservations.map(resItem)}</div>` : emptyState({ icon: "🎟️", title: "Ainda não há reservas", text: "Quando alguém reservar, aparecerá aqui." })}`, { skeleton: 3 });
+    $("#verify-demo", view)?.addEventListener("click", async (event) => {
+        if (!$("#fake-data-only", view)?.checked) return toast("Confirme o uso exclusivo de dados fictícios.", "error");
+        try {
+            await submitting(event.currentTarget, () => api.post("/company/verification/demo", { demo_only: true }));
+            toast("Verificação demonstrativa concluída.", "success");
+            renderDashboard({ view });
+        } catch (error) { toast(error.message, "error"); }
+    });
 }
 
 const resItem = (r, actions = "") => html`<article class="list-item"><div class="grow"><h3>${r.event ? r.event.name : r.location.name} ${statusBadge(r.status, RES_STATUS)}</h3>
-    <p class="muted small">${fmtDateTime(r.starts_at)} · ${r.party_size} pessoa(s) · ${money(r.total_price)} · ${r.user.name} (${r.user.email}) · ${r.code}</p></div>${actions}</article>`;
+    <p class="muted small">${fmtDateTime(r.starts_at)} · ${r.party_size} pessoa(s) · ${money(r.total_price)} · ${r.user.name} (${r.user.email}) · ${r.code}</p>
+    ${r.payment_method ? html`<p class="small muted">Pagamento: ${r.payment_method === "CARD" ? "cartão" : r.payment_method === "BOLETO" ? "boleto" : "Pix"} · ${r.payment_status === "SIMULATED_APPROVED" ? "aprovado" : r.payment_status || "aprovado"}${r.platform_fee > 0 ? ` · comissão Flowstate: ${money(r.platform_fee)}` : ""}</p>` : ""}</div>${actions}</article>`;
 
 /* ---------------- Locais ---------------- */
 function locationModal(loc, sports, done) {
@@ -43,9 +59,20 @@ function locationModal(loc, sports, done) {
         ${field({ name: "latitude", label: "Latitude", type: "number", value: loc?.latitude ?? "", required: true, attrs: 'step="any" min="-90" max="90"', hint: "Ex.: -23.5505" })}${field({ name: "longitude", label: "Longitude", type: "number", value: loc?.longitude ?? "", required: true, attrs: 'step="any" min="-180" max="180"', hint: "Ex.: -46.6333" })}
         ${field({ name: "opening_time", label: "Abre às", type: "time", value: loc?.opening_time || "08:00", required: true })}${field({ name: "closing_time", label: "Fecha às", type: "time", value: loc?.closing_time || "18:00", required: true })}
         ${field({ name: "capacity", label: "Vagas por horário", type: "number", value: loc?.capacity ?? 10, required: true, attrs: 'min="1"' })}${field({ name: "slot_minutes", label: "Duração do horário (min)", type: "number", value: loc?.slot_minutes ?? 60, attrs: 'min="15" step="15"' })}</div>
+        <h3>Detalhes da experiência</h3><div class="form-grid">
+        ${field({ name: "experience_type", label: "Tipo de experiência", as: "select", value: loc?.experience_type || "ACTIVITY", options: [["ACTIVITY", "Atividade"], ["LESSON", "Aula ou treinamento"], ["SPACE_RENTAL", "Aluguel de espaço"], ["EQUIPMENT_RENTAL", "Aluguel de equipamento"], ["TICKET", "Ingresso"], ["GUIDED_TOUR", "Passeio guiado"], ["RIDE", "Passeio"]] })}
+        ${field({ name: "booking_mode", label: "Reserva por", as: "select", value: loc?.booking_mode || "PERSON", options: [["PERSON", "Pessoa"], ["GROUP", "Turma ou grupo"], ["HOUR", "Hora"], ["TICKET", "Ingresso"], ["EQUIPMENT", "Equipamento"]] })}
+        ${field({ name: "duration_minutes", label: "Duração aproximada (minutos)", type: "number", value: loc?.duration_minutes ?? "", attrs: 'min="15" max="1440" step="15"' })}
+        ${field({ name: "audience", label: "Público", as: "select", value: loc?.audience || "ALL", options: [["ALL", "Todos os públicos"], ["CHILDREN", "Infantil"], ["ADULTS", "Adulto"], ["FAMILY", "Família"], ["GROUPS", "Grupos"]] })}
+        ${field({ name: "age_min", label: "Idade mínima", type: "number", value: loc?.age_min ?? "", attrs: 'min="0" max="100"' })}
+        ${field({ name: "age_max", label: "Idade máxima", type: "number", value: loc?.age_max ?? "", attrs: 'min="0" max="100"' })}</div>
+        ${field({ name: "accessibility_notes", label: "Acessibilidade (informações confirmadas)", as: "textarea", value: loc?.accessibility_notes || "", hint: "Descreva recursos disponíveis; não marque recursos que o local não confirmou." })}
+        ${field({ name: "safety_notes", label: "Segurança e requisitos", as: "textarea", value: loc?.safety_notes || "", hint: "Equipamentos, instrução, idade, saúde e cuidados que a empresa confirmou." })}
+        <label class="chip ${loc?.equipment_included ? "on" : ""}"><input type="checkbox" name="equipment_included" ${loc?.equipment_included ? "checked" : ""}> Equipamento incluído (informação da empresa)</label>
         <fieldset class="field" data-field="open_days" style="border:0;padding:0"><legend>Dias de funcionamento</legend><div class="checks">${Object.entries(WEEKDAYS).map(([n, l]) => html`<label class="chip ${days.has(Number(n)) ? "on" : ""}"><input type="checkbox" name="open_days" value="${n}" ${days.has(Number(n)) ? "checked" : ""}> ${l}</label>`)}</div></fieldset>
         <fieldset class="field" data-field="sport_ids" style="border:0;padding:0"><legend>Esportes oferecidos</legend><div class="checks">${sports.map((s) => html`<label class="chip ${mine.has(s.id) ? "on" : ""}"><input type="checkbox" name="sport_ids" value="${s.id}" ${mine.has(s.id) ? "checked" : ""}> ${s.name}</label>`)}</div></fieldset>
         ${field({ name: "photos", label: "Fotos (uma URL por linha)", as: "textarea", value: (loc?.photos || []).map((p) => p.url).join("\n"), hint: "Use links https:// ou caminhos assets/imagens/arquivo.jpg." })}
+        ${loc ? "" : html`<div class="demo-notice"><strong>Taxa demonstrativa por local: R$ 19,90.</strong><br>Escolha uma forma para registrar a simulação; nenhum dinheiro será cobrado.</div>${field({ name: "listing_fee_method", label: "Pagamento simulado da taxa", as: "select", options: [["PIX", "Pix simulado"], ["CARD", "Cartão simulado"]] })}`}
         <label class="chip ${loc?.accepts_reservations === false ? "" : "on"}"><input type="checkbox" name="accepts_reservations" ${loc?.accepts_reservations === false ? "" : "checked"}> Aceita reservas online</label>
         ${loc ? html` <label class="chip ${loc.is_active ? "on" : ""}"><input type="checkbox" name="is_active" ${loc.is_active ? "checked" : ""}> Local ativo (visível ao público)</label>` : ""}
         <div class="modal-actions"><button class="btn-primary sm" type="submit">${loc ? "Salvar alterações" : "Criar local"}</button></div></form>`,
@@ -57,9 +84,13 @@ function locationModal(loc, sports, done) {
                 const d = formData(f), num = (v) => (v === "" ? undefined : Number(v));
                 const payload = { name: d.name, description: d.description, address: d.address, city: d.city, state: d.state, latitude: num(d.latitude), longitude: num(d.longitude),
                     avg_price: num(d.avg_price) ?? 0, opening_time: d.opening_time, closing_time: d.closing_time, capacity: num(d.capacity), slot_minutes: num(d.slot_minutes) ?? 60,
+                    experience_type: d.experience_type, booking_mode: d.booking_mode, duration_minutes: num(d.duration_minutes), audience: d.audience,
+                    age_min: num(d.age_min), age_max: num(d.age_max), accessibility_notes: d.accessibility_notes, safety_notes: d.safety_notes,
+                    equipment_included: !!$("input[name=equipment_included]", f).checked,
                     open_days: $$("input[name=open_days]:checked", f).map((i) => Number(i.value)), sport_ids: $$("input[name=sport_ids]:checked", f).map((i) => Number(i.value)),
                     photos: d.photos.split("\n").map((l) => l.trim()).filter(Boolean), accepts_reservations: !!$("input[name=accepts_reservations]", f).checked };
                 if (loc) payload.is_active = !!$("input[name=is_active]", f).checked;
+                else payload.listing_fee_method = d.listing_fee_method;
                 try {
                     await submitting($("button[type=submit]", f), () => (loc ? api.patch(`/company/locations/${loc.id}`, payload) : api.post("/company/locations", payload)));
                     toast(loc ? "Local atualizado!" : "Local criado!", "success"); close(); done();
@@ -71,7 +102,7 @@ function locationModal(loc, sports, done) {
 export async function renderLocais({ view }) {
     const body = shell(view, "/empresa/local", "MEUS LOCAIS", html`<button class="btn-primary" type="button" id="new-loc">+ Novo local</button>`);
     let sports = [];
-    api.get("/sports").then((r) => { sports = r.items; }).catch(() => {});
+    api.get("/sports", { per_page: 400 }).then((r) => { sports = r.items; }).catch(() => {});
     let items = [];
     const load = () => loadInto(body, async () => (items = (await api.get("/company/locations")).items), (list) => list.length
         ? html`<div class="stack">${list.map((l) => html`<article class="list-item"><div class="grow"><h3>${l.name} ${l.is_active ? "" : html`<span class="badge mute">Inativo</span>`}</h3>
@@ -114,6 +145,24 @@ export async function renderReservas({ view, query }) {
     await load();
 }
 
+/* ---------------- Assistente demonstrativo de agenda ---------------- */
+export async function renderAssistant({ view }) {
+    const body = shell(view, "/empresa/assistente", "ASSISTENTE DE RESERVAS");
+    await loadInto(body, () => api.get("/company/assistant/agenda"), (data) => html`
+        <p class="demo-notice"><strong>Automação demonstrativa:</strong> agrupa as reservas por local e horário, aponta ocupação alta e sugere preparação da equipe. Ela não altera nem cancela reservas.</p>
+        <div class="stats"><div class="stat"><strong>${data.summary.reservations}</strong><span>Reservas futuras</span></div>
+            <div class="stat"><strong>${data.summary.guests}</strong><span>Pessoas esperadas</span></div>
+            <div class="stat"><strong>${data.summary.today_slots}</strong><span>Horários de hoje</span></div>
+            <div class="stat"><strong>${data.summary.near_full_slots}</strong><span>Horários quase cheios</span></div></div>
+        <section style="margin-top:28px"><h2>Sugestões automáticas</h2><ul class="assistant-suggestions">${data.suggestions.map((suggestion) => html`<li>${suggestion}</li>`)}</ul></section>
+        <section style="margin-top:28px"><h2>Agenda organizada por horário</h2>
+            ${data.slots.length ? html`<div class="stack">${data.slots.map((slot) => html`<article class="list-item"><div class="grow"><h3>${fmtDateTime(slot.starts_at)} · ${slot.event || slot.location}</h3>
+                <p class="muted small">${slot.city} · ${slot.guests}/${slot.capacity} pessoas · ${slot.available} vaga(s) restante(s)</p>
+                <p class="small">${slot.reservations.map((reservation) => `${reservation.customer} (${reservation.party_size}) · ${reservation.code}`).join(" · ")}</p></div>
+                ${slot.available <= Math.max(1, Math.round(slot.capacity * 0.1)) ? html`<span class="badge warn">Poucas vagas</span>` : html`<span class="badge ok">Organizado</span>`}</article>`)}</div>`
+                : emptyState({ icon: "🗓️", title: "Sem reservas futuras", text: "Quando os clientes reservarem, a agenda será organizada aqui automaticamente." })}</section>`, { skeleton: 2 });
+}
+
 /* ---------------- Eventos ---------------- */
 function eventModal(ev, locations, sports, done) {
     const lv = (iso) => (iso ? iso.slice(0, 16) : "");
@@ -146,7 +195,7 @@ function eventModal(ev, locations, sports, done) {
 export async function renderEventos({ view }) {
     const body = shell(view, "/empresa/eventos", "MEUS EVENTOS", html`<button class="btn-primary" type="button" id="new-ev">+ Novo evento</button>`);
     let locations = [], sports = [], items = [];
-    const ready = Promise.all([api.get("/company/locations").then((r) => (locations = r.items)), api.get("/sports").then((r) => (sports = r.items))]).catch(() => {});
+    const ready = Promise.all([api.get("/company/locations").then((r) => (locations = r.items)), api.get("/sports", { per_page: 400 }).then((r) => (sports = r.items))]).catch(() => {});
     const load = () => loadInto(body, async () => (items = (await api.get("/company/events")).items), (list) => list.length
         ? html`<div class="stack">${list.map((e) => html`<article class="list-item"><div class="grow"><h3><a href="#/eventos/${e.id}">${e.name}</a> ${e.status === "CANCELLED" ? html`<span class="badge err">Cancelado</span>` : ""}</h3>
             <p class="muted small">${fmtDateTime(e.starts_at)} · ${e.location.name} · ${e.sport.name} · ${e.capacity - e.spots_left}/${e.capacity} vagas ocupadas · ${money(e.price)}</p></div>

@@ -14,6 +14,8 @@ def _bool(value, default=False):
 
 
 class Config:
+    # O protótipo recebe URLs e dados pequenos; uploads de documentos não são aceitos.
+    MAX_CONTENT_LENGTH = 2 * 1024 * 1024
     SECRET_KEY = os.getenv("SECRET_KEY")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=int(os.getenv("JWT_ACCESS_HOURS", "12")))
@@ -44,6 +46,9 @@ class Config:
     MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", "Adrenaline <no-reply@adrenaline.local>")
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
     BEHIND_PROXY = _bool(os.getenv("BEHIND_PROXY"), False)
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = _bool(os.getenv("SESSION_COOKIE_SECURE"), BEHIND_PROXY)
     GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
     GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
     GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID")

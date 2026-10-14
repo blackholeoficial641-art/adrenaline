@@ -380,6 +380,7 @@ button {
     margin-bottom: 50px;
 }
 
+.section-title h1,
 .section-title h2 {
     font-size: 40px;
 
@@ -529,17 +530,17 @@ button {
 
 .surf {
     background-image:
-        url("../assets/imagens/surf.jpg");
+        url("../assets/imagens/itauna-surf.jpeg");
 }
 
 .skate {
     background-image:
-        url("../assets/imagens/skate.jpg");
+        url("../assets/imagens/esportes/futsal.svg");
 }
 
 .climbing {
     background-image:
-        url("../assets/imagens/climbing.jpg");
+        url("../assets/imagens/pico-parana.jpeg");
 }
 
 .tag {
@@ -702,9 +703,7 @@ button {
 
 .see-all {
     color: #fb5607;
-
     text-decoration: none;
-
     font-weight: bold;
 }
 
@@ -719,7 +718,7 @@ button {
 
     gap: 30px;
 
-    padding: 25px 0;
+    padding: 25px 24px 25px 0;
 
     border-bottom: 1px solid #f3d6a4;
 

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" role="img" aria-labelledby="title desc">
+<title id="title">Parkour</title><desc id="desc">Ilustração de atleta saltando entre obstáculos urbanos</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b3a"/><stop offset="1" stop-color="#315047"/></linearGradient></defs>
+<rect width="640" height="400" rx="28" fill="url(#bg)"/><circle cx="485" cy="87" r="42" fill="#b8ff4b" opacity=".2"/><path d="M0 326h640v74H0z" fill="#102027"/><path d="M72 326v-93h124v93m249 0V191h123v135" fill="#30434a"/><path d="M89 254h90m283-17h91" stroke="#b8ff4b" stroke-width="6" opacity=".75"/><circle cx="328" cy="95" r="25" fill="#ffd2a6"/><path d="M301 94q22-38 53-4l-2 16h-48z" fill="#b8ff4b"/><path d="m313 123-39 66 65 27 47-56-32-28z" fill="#21b8a7"/><path d="m292 148-74 7-6-18 87-25m42 83 85-25 8 17-78 40" fill="none" stroke="#ffd2a6" stroke-width="17" stroke-linecap="round"/><path d="m333 210-91 35-12-17 76-64m49 13 30 71 24-3-13-84" fill="none" stroke="#f1f5ee" stroke-width="19" stroke-linecap="round"/><path d="m202 130-19-7m280 28 18-4" stroke="#b8ff4b" stroke-width="5" stroke-linecap="round"/>
+</svg>
