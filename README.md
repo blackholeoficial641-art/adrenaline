@@ -1,206 +1,338 @@
-# ADRENALINE — plataforma de esportes radicais, locais, eventos e reservas
+# Adrenaline
 
-Descubra esportes → pesquise locais/eventos → **reserve** → viva → **avalie**.
-Projeto acadêmico (TCC). Esta é a **primeira versão funcional (MVP)**: base full-stack organizada para evoluir.
+Plataforma web acadêmica para descobrir esportes e atividades, encontrar locais, consultar eventos, reservar horários, comprar itens esportivos e avaliar experiências. O sistema também tem área para empresas, quiz de recomendação, mapa e tema escuro.
 
-## Estado real desta entrega (leia primeiro)
+> **Projeto de TCC:** horários, disponibilidade, catálogo, reservas, pedidos e pagamentos fazem parte de uma demonstração. O checkout não se conecta a banco, operadora de cartão, Pix ou boleto real; nenhuma cobrança é processada. Não use dados reais de cartão, documentos ou senhas de produção.
 
-| Item | Situação |
-|---|---|
-| Backend Flask, modelos, serviços, rotas, seed, migration | Implementado |
-| Frontend (SPA em JS puro, identidade do protótipo) | Implementado |
-| **Suíte pytest** (`backend/tests`) | Não executada nesta atualização |
-| Contrato frontend ↔ backend | Verbos/URLs dos ~38 endpoints conferidos; campos JSON conferidos contra `schemas/serializers.py` |
-| Frontend em navegador (Chrome headless, API simulada) | 15 rotas × desktop/mobile abrem **sem erro de JavaScript** e sem overflow horizontal. **Não substitui** o teste com a API real |
-| API + MySQL reais, `flask db upgrade`/`flask db check` | **Ainda não validados** — rode os passos abaixo na sua máquina |
-| Controle de vagas sob concorrência | `SELECT … FOR UPDATE`; a prova prática exige MySQL: `scripts/concurrency_check.py` |
-| Hospedagem de demonstração | Dockerfile pronto para Railway; o Flask serve frontend e API no mesmo domínio, e aplica migrations/seed sem criar admin por padrão |
-| Mapa | Leaflet + OpenStreetMap, sem chave; precisa de internet (CDN + tiles). Não exercitado offline |
-| E-mail real | Implementado; exige SMTP (por padrão apenas loga no terminal) |
-| Imagens de modalidades/atrações | Fotos fornecidas adicionadas em `frontend/assets/imagens`; modalidades de quadra também têm ilustrações locais |
-| Atrações coletadas | Cadastradas pelo seed com empresa/conta DEMO fictícia associada e reservas demonstrativas habilitadas |
-| Login social | OAuth Google e GitHub implementado; requer criar aplicativos nos provedores e preencher as chaves no `.env` |
-| Tema escuro | Alternância no menu; preferência fica no navegador |
-| Pagamento e comissões | Pix/cartão, 1% de comissão em ingressos de eventos e taxa de cadastro de local de R$ 19,90 são somente simulações, sem gateway ou cobrança |
-| Reservas assistidas | Painel de empresa organiza horários e sugere atenção a reservas quase cheias; não muda reservas sozinho |
-| Verificação da empresa | Fluxo fictício de apresentação. O CPF/arquivo de demonstração não é enviado nem guardado; não equivale a validação de identidade |
-| Marketplace | Catálogo e estoque fictícios, sacola e pedidos de demonstração; sem pagamento, entrega ou venda real |
-| Catálogo ampliado | 4 categorias simplificadas; modalidades repetidas são consolidadas e os locais, eventos e interesses existentes migram para o nome geral |
-| Imagens das modalidades | Fotos fornecidas no projeto e imagens temáticas individuais nos cards de esportes e aventuras; as imagens externas são carregadas do Unsplash |
-| Busca de locais | Busca por cidade, esporte, categoria, faixa de preço, avaliação, data/horário com vagas, nível, duração, público, modalidade de reserva, acessibilidade e informações de segurança |
+## Índice
 
-> Se algo falhar na primeira execução com MySQL, rode `pytest -v` primeiro e depois `flask db check`: eles apontam o local exato.
+- [Tecnologias](#tecnologias)
+- [Como o código está organizado](#como-o-código-está-organizado)
+- [Como funciona cada fluxo](#como-funciona-cada-fluxo)
+- [Rodar no VS Code no Windows](#rodar-no-vs-code-no-windows)
+- [Banco de dados e migrations](#banco-de-dados-e-migrations)
+- [Variáveis de ambiente](#variáveis-de-ambiente)
+- [Login Google e GitHub](#login-google-e-github)
+- [Publicação no Railway](#publicação-no-railway)
+- [Rotas da interface e API](#rotas-da-interface-e-api)
+- [Dados de demonstração](#dados-de-demonstração)
+- [Limitações conhecidas](#limitações-conhecidas)
 
-## Stack
-Backend: Python 3.11+, Flask 3, Flask-SQLAlchemy/SQLAlchemy 2, Flask-Migrate (Alembic), Flask-JWT-Extended, Flask-CORS, PyMySQL, MySQL 8.
-Frontend: HTML/CSS/JS (ES modules, sem build, sem framework), Leaflet via CDN.
+## Tecnologias
 
-## Instalação
+### Back-end
 
-### 1. Banco (MySQL 8)
+- Python 3.12 (a mesma versão usada no `Dockerfile`).
+- Flask 3: servidor HTTP, rotas e API JSON.
+- Flask-SQLAlchemy e SQLAlchemy 2: modelos e acesso ao banco.
+- Flask-Migrate e Alembic: versões e alterações do esquema do banco.
+- Flask-JWT-Extended: autenticação da API com tokens JWT.
+- Flask-CORS: configuração de origens permitidas.
+- PyMySQL: conexão Python com MySQL.
+- Authlib e Requests: login OAuth com Google e GitHub.
+- python-dotenv: leitura do arquivo local `.env`.
+- Gunicorn: servidor de aplicação usado na hospedagem.
+
+### Front-end
+
+- HTML, CSS e JavaScript moderno com ES Modules.
+- Aplicação de página única (SPA), com navegação por hash, por exemplo `/#/locais`.
+- Não usa framework JavaScript nem etapa de build: não precisa de `npm install`.
+- Leaflet e OpenStreetMap para o mapa; as bibliotecas e os mapas precisam de internet.
+
+### Serviços externos
+
+- MySQL no Railway para o banco publicado; SQLite opcional para desenvolvimento local.
+- Google e GitHub apenas para autenticação OAuth, quando configurados.
+- OpenStreetMap/Leaflet para mapas.
+- Railway para publicar o contêiner configurado pelo `Dockerfile`.
+
+## Como o código está organizado
+
+```text
+adr/
+├── Dockerfile                  # imagem e comando de inicialização no Railway
+├── README.md                   # este guia
+├── backend/
+│   ├── run.py                  # cria a aplicação Flask
+│   ├── run_sqlite.py           # servidor de desenvolvimento com banco SQLite
+│   ├── wait_for_db.py          # espera o MySQL responder antes do deploy
+│   ├── requirements.txt        # bibliotecas de execução
+│   ├── requirements-dev.txt    # bibliotecas de execução + pytest
+│   ├── .env.example            # modelo das configurações locais
+│   ├── app/
+│   │   ├── __init__.py         # configura extensões, rotas e comandos Flask
+│   │   ├── config.py           # lê e valida configurações/segredos
+│   │   ├── extensions.py       # cria db, migrate, jwt e cors
+│   │   ├── errors.py           # converte erros em respostas JSON padronizadas
+│   │   ├── models/             # tabelas e relacionamentos SQLAlchemy
+│   │   ├── routes/             # endpoints HTTP organizados por assunto
+│   │   ├── services/           # regras de negócio chamadas pelas rotas
+│   │   ├── schemas/             # serialização de objetos para JSON
+│   │   ├── utils/              # autenticação, validação, tempo e paginação
+│   │   ├── templates/email/    # modelos de e-mail
+│   │   ├── catalog_data.py     # lista base de categorias e modalidades
+│   │   └── seed.py             # dados de demonstração e atualização do catálogo
+│   ├── migrations/             # histórico de migrations Alembic
+│   ├── tests/                  # testes automatizados existentes
+│   └── scripts/                # ferramentas auxiliares, incluindo concorrência
+└── frontend/
+    ├── index.html              # página HTML que carrega a aplicação
+    ├── css/                    # estilos base e estilos da aplicação
+    ├── js/
+    │   ├── main.js             # registra rotas e inicia a SPA
+    │   ├── router.js           # navegação por hash e controle de acesso às telas
+    │   ├── api.js               # chamadas HTTP e tratamento de erros
+    │   ├── auth.js              # estado do usuário e ações de login
+    │   ├── session.js           # token de autenticação no navegador
+    │   ├── config.js            # endereço da API e configuração do mapa
+    │   ├── components/          # navegação, cartões, formulários, mapa e pagamento
+    │   └── pages/               # uma página/módulo por área do produto
+    └── assets/imagens/          # fotos fornecidas e imagens locais do catálogo/loja
+```
+
+### Responsabilidade das partes principais
+
+- **`backend/run.py` e `app/__init__.py`:** criam a aplicação Flask, registram as extensões e os blueprints da API. O Flask também entrega os arquivos do front-end no mesmo domínio quando publicado.
+- **`app/routes/`:** recebe a requisição, verifica acesso, chama o serviço necessário e devolve JSON. A regra central de reservas, por exemplo, não fica concentrada na página do navegador.
+- **`app/services/`:** implementa ações como autenticar, criar/reservar/cancelar, calcular disponibilidade, enviar notificações, avaliar e buscar recomendações.
+- **`app/models/`:** descreve as tabelas. Entre os modelos estão `User`, `Company`, `Category`, `Sport`, `Location`, `Event`, `Reservation`, `Review`, `Notification`, `Product` e os modelos do pedido da loja.
+- **`app/schemas/serializers.py`:** decide quais campos de modelos são devolvidos para o front-end.
+- **`app/seed.py` e `app/catalog_data.py`:** preparam os registros de demonstração; o seed pode ser repetido sem recriar o banco do zero.
+- **`backend/migrations/versions/`:** registra alterações incrementais no esquema. A migration mais recente usa o ID `0007_catalog_filters`; o nome do arquivo pode ser mais longo que esse ID.
+- **`frontend/js/main.js`:** associa endereços como `/locais/:id` ao módulo que desenha aquela página.
+- **`frontend/js/pages/`:** apresenta a interface e conecta os controles à API. Exemplos: `locations.js` para locais e reservas, `events.js` para eventos, `marketplace.js` para loja e `payment.js` para checkout.
+- **`frontend/js/components/payment-methods.js`:** mostra a escolha de Pix, boleto, Visa e Mastercard dentro do formulário de reserva/ingresso e mantém a seleção durante o checkout.
+- **`frontend/js/api.js`:** adiciona o token de autenticação às chamadas e transforma respostas de erro em mensagens que a interface consegue exibir.
+- **`frontend/js/components/ui.js` e `utils.js`:** reúnem campos, estados vazios/carregando, mensagens, formatação e escape de texto.
+
+### Como os dados se relacionam
+
+- Um `User` pode ter papel de cliente, empresa ou administrador. Um usuário de empresa é associado a um `Company`.
+- `Category` agrupa `Sport`; uma modalidade pode estar relacionada a mais de uma categoria. Usuários e locais também guardam suas modalidades de interesse/atividade.
+- Um `Company` pode cadastrar `Location` e `Event`. Um local tem fotos, modalidades, horários, capacidade e reservas.
+- Uma `Reservation` pertence a um usuário e a um local; quando é ingresso, também aponta para um evento. `party_size` representa pessoas ou ingressos. Reservas ativas (`PENDING` e `CONFIRMED`) ocupam capacidade.
+- Uma `Review` se relaciona à reserva concluída que está avaliando. `Notification` pertence ao usuário que deve recebê-la.
+- `Product` pertence à empresa vendedora. `ProductOrder` pertence ao comprador e possui linhas `ProductOrderItem`, que guardam quantidade e preço registrado no pedido.
+- `OAuthAccount` associa a conta interna à identidade retornada pelo Google ou GitHub; não armazena a senha desses provedores.
+
+## Como funciona cada fluxo
+
+### Navegação e chamadas da API
+
+1. `index.html` carrega `js/main.js`.
+2. `main.js` registra as telas no `router.js`.
+3. O roteador lê o trecho após `#` e carrega a página correspondente.
+4. A página chama `api.js`, que envia uma requisição para `/api/...`.
+5. O blueprint da rota no Flask chama um serviço, consulta/altera os modelos e devolve JSON.
+
+As listas geralmente respondem com `items` e paginação em `meta`. Os erros usam o formato `{"error":{"code":"...","message":"..."}}`.
+
+### Reservas de locais e ingressos de eventos
+
+1. Na página do local, a pessoa escolhe data, horário, número de participantes e método de pagamento. No evento, escolhe número de ingressos e método.
+2. O front-end salva o pedido pendente na `sessionStorage` da aba e abre a etapa de revisão do checkout. O botão da reserva/evento é **Comprar**.
+3. A revisão encaminha para a página do método escolhido. Pix e boleto exibem dados gerados para apresentação; Visa/Mastercard usam cartões de demonstração aceitos pelo protótipo.
+4. Ao concluir, `payment.js` chama `POST /api/reservations`; o back-end valida horário/vagas, grava a reserva e notifica as partes. Em compras da loja, chama `POST /api/marketplace/orders`.
+5. A página de confirmação mostra o resultado e leva para Minhas reservas ou Loja.
+
+O método escolhido no front-end pode ser `VISA` ou `MASTERCARD`, mas o back-end registra ambos como `CARD`. O back-end valida novamente disponibilidade e capacidade no momento de gravar; o número de vagas exibido na página pode mudar enquanto a pessoa está no checkout.
+
+### Loja
+
+`marketplace.js` carrega produtos da API e administra a sacola no navegador. `payment.js` reutiliza as telas de checkout. Ao finalizar, o back-end confere estoque, reduz as quantidades e registra o pedido.
+
+### Login e perfis
+
+O login por e-mail e senha usa hash de senha no banco e devolve JWT. O navegador guarda o token em `sessionStorage` e `api.js` o envia no cabeçalho `Authorization: Bearer ...`. Há papéis `USER`, `COMPANY` e `ADMIN`; as rotas protegidas conferem o papel no back-end. Google e GitHub são opcionais e só aparecem quando suas credenciais estão configuradas.
+
+### Quiz, pesquisa e mapa
+
+- O quiz pontua os atributos das modalidades com regras definidas em `quiz_service.py`; não usa IA.
+- Pesquisa combina resultados de esportes, locais e eventos.
+- A disponibilidade de horários é consultada pela API. O mapa usa Leaflet e tiles do OpenStreetMap, então requer conexão com a internet.
+
+### Área da empresa
+
+A área permite consultar e manter dados da empresa, locais, eventos, reservas e avaliações. O assistente de agenda apresenta indicações/regras para organizar a agenda; não é um robô de IA e não altera reservas sozinho. A verificação documental desta versão é apenas uma tela de demonstração.
+
+## Rodar no VS Code no Windows
+
+Abra o projeto `adr` no VS Code. O back-end e o front-end são executados em **dois terminais separados**, que devem permanecer abertos.
+
+### Back-end com MySQL local
+
+Primeiro, no MySQL Workbench, crie um banco e um usuário local. Exemplo:
+
 ```sql
 CREATE DATABASE adrenaline CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'adrenaline'@'localhost' IDENTIFIED BY 'TROQUE_ESTA_SENHA';
+CREATE USER 'adrenaline'@'localhost' IDENTIFIED BY 'ESCOLHA_UMA_SENHA';
 GRANT ALL PRIVILEGES ON adrenaline.* TO 'adrenaline'@'localhost';
 ```
 
-### 2. Backend
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-copy .env.example .env      # Windows (Linux/macOS: cp). Edite: SECRET_KEY, JWT_SECRET_KEY, DATABASE_URL
-flask --app run.py db upgrade  # aplica as migrations (OAuth, marketplace, pagamentos demonstrativos e empresas)
-flask --app run.py seed        # dados de desenvolvimento (idempotente; --reset recria os de domínio)
-flask --app run.py run         # http://127.0.0.1:5000  (ou: python run.py)
-```
-Gerar segredos: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
-Confira se a migration bate com os modelos: `flask --app run.py db check` (não deve apontar diferenças).
-
-### 3. Frontend
-```bash
-cd frontend
-python -m http.server 5173   # abra http://localhost:5173
-```
-A API é esperada em `http://<mesmo host>:5000/api`. Para outro endereço, defina antes do `main.js`:
-`window.ADRENALINE_CONFIG = { API_BASE: "https://minha-api/api" }` e inclua a origem em `CORS_ORIGINS`.
-As imagens fornecidas para as atrações estão em `frontend/assets/imagens/`. Modalidades sem foto própria usam a arte local da categoria e um ícone, sem depender de imagens externas.
-
-### Backend local sem MySQL (SQLite)
-
-Para desenvolver e navegar pelo app sem iniciar o MySQL, use o servidor SQLite de desenvolvimento. Ele cria um banco local em `backend/instance/adrenaline-local.db`, acrescenta colunas de demonstração ausentes em bancos locais já existentes sem apagar registros e carrega o seed:
+No primeiro uso, no terminal PowerShell do VS Code:
 
 ```powershell
-cd backend
-.\.venv\Scripts\python.exe run_sqlite.py
+cd "C:\Users\carli\Downloads\adrenaline_atualizado\adr\backend"
+py -3.12 -m venv .venv
+Copy-Item .env.example .env
+& ".\.venv\Scripts\python.exe" -m pip install -r requirements-dev.txt
 ```
 
-O frontend continua usando `http://localhost:5000/api`. Este modo é apenas para desenvolvimento: SQLite não valida as travas concorrentes das reservas e `db.create_all()` não substitui as migrations aplicadas no ambiente MySQL.
+Edite `backend/.env` com a senha do usuário MySQL, gerando também `SECRET_KEY` e `JWT_SECRET_KEY` próprios. Depois, inicie o back-end:
 
-### Hospedagem de demonstração (Railway)
-
-O `Dockerfile` na raiz serve a SPA e a API pelo mesmo domínio, aguarda o MySQL, aplica migrations e executa o seed idempotente sem criar o administrador de demonstração. O seed é destinado ao TCC e popula dados fictícios; não conecte a hospedagem ao banco MySQL local.
-
-1. Crie um repositório GitHub para esta pasta (`adr`) e envie o projeto. O `.gitignore` e `.dockerignore` excluem o `.env`, o ambiente virtual e o banco local.
-2. No Railway, crie um projeto a partir desse repositório e adicione um serviço **MySQL** ao mesmo projeto. A raiz do serviço web deve ser a raiz do repositório, onde está o `Dockerfile`.
-3. No serviço web, configure as variáveis `DATABASE_URL=${{MySQL.MYSQL_URL}}`, `SECRET_KEY`, `JWT_SECRET_KEY`, `FRONTEND_URL`, `CORS_ORIGINS`, `BEHIND_PROXY=true` e as quatro credenciais OAuth. Use o nome exato do serviço no lugar de `MySQL` se você o renomear. Gere novos segredos para `SECRET_KEY` e `JWT_SECRET_KEY`; não use valores do `.env.example`.
-4. Gere um domínio público para o serviço web. Configure `FRONTEND_URL` e `CORS_ORIGINS` com a origem HTTPS desse domínio.
-5. Atualize no Google e GitHub os callbacks para `https://SEU-DOMINIO/api/auth/oauth/google/callback` e `https://SEU-DOMINIO/api/auth/oauth/github/callback`. Mantenha Client IDs e segredos como variáveis do Railway, nunca no código.
-6. Aguarde o deploy e abra a URL pública. Se o projeto Google estiver em teste, adicione os endereços dos avaliadores como test users.
-
-Railway documenta o serviço MySQL e a configuração de serviços publicamente acessíveis em [MySQL](https://docs.railway.com/databases/mysql) e [domínios públicos](https://docs.railway.com/networking/public-networking). Os custos e limites dependem do plano da conta; verifique-os antes de criar serviços.
-
-### 4. Testes
-```bash
-cd backend && pytest -v                 # SQLite em memória (não toca no MySQL)
-python scripts/concurrency_check.py     # com a API + MySQL no ar: prova a disputa pela última vaga
+```powershell
+cd "C:\Users\carli\Downloads\adrenaline_atualizado\adr\backend"
+& ".\.venv\Scripts\python.exe" -m flask --app run.py db upgrade
+& ".\.venv\Scripts\python.exe" -m flask --app run.py seed
+& ".\.venv\Scripts\python.exe" -m flask --app run.py run --host 127.0.0.1 --port 5000
 ```
 
-## Credenciais de teste (criadas por `flask seed`; **apenas desenvolvimento**)
-| Perfil | E-mail | Senha |
-|---|---|---|
-| Usuário | usuario@adrenaline.dev | Usuario@123 |
-| Usuário 2 | usuario2@adrenaline.dev | Usuario@123 |
-| Empresa de demonstração 1 | empresa@adrenaline.dev | Empresa@123 |
-| Empresa de demonstração 2 | empresa2@adrenaline.dev | Empresa@123 |
-| Empresa de demonstração 3 | empresa3@adrenaline.dev | Empresa@123 |
-| Admin | admin@adrenaline.dev | Admin@123 |
+As duas primeiras linhas são necessárias na primeira instalação ou quando houver novas migrations/dados de seed; depois, para ligar o servidor, basta a última linha.
+Se a senha MySQL tiver caracteres reservados em URLs (por exemplo `@`, `#` ou `%`), converta esses caracteres para percent-encoding ao preencher `DATABASE_URL`.
 
-Admins não são criados pela API pública: `flask create-admin email@exemplo.com`.
+### Front-end
 
-O seed também cria uma conta fictícia de empresa para cada atração editorial e vincula o cadastro do local a essa conta. O e-mail segue `demo-<slug-do-local>@adrenaline.test` e a senha é `Empresa@123`. Exemplo: `demo-parque-gasper@adrenaline.test`. São contas compartilhadas, com e-mails de demonstração que não recebem mensagens; não use nem publique esses acessos em produção. A associação existe para demonstrar o painel de empresas e não confirma parceria ou certificação dos locais.
+Em outro terminal PowerShell:
 
-## Login com Google e GitHub (opcional)
+```powershell
+cd "C:\Users\carli\Downloads\adrenaline_atualizado\adr\frontend"
+& "..\backend\.venv\Scripts\python.exe" -m http.server 5173 --bind 127.0.0.1
+```
 
-1. Crie um OAuth Client no Google e um OAuth App no GitHub. Configure em ambos o callback correspondente:
-   - Google: `http://127.0.0.1:5000/api/auth/oauth/google/callback`
-   - GitHub: `http://127.0.0.1:5000/api/auth/oauth/github/callback`
-2. Cole os IDs e segredos localmente em `backend/.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`). Não envie esses valores por chat nem os versione.
-3. Use o mesmo host no endereço da API e no `FRONTEND_URL`. Se abriu o frontend em `http://127.0.0.1:5173`, configure `FRONTEND_URL=http://127.0.0.1:5173`.
-4. Com o ambiente virtual ativo, dentro de `backend`, instale `requirements-dev.txt` e execute `flask --app run.py db upgrade` e `flask --app run.py seed`. As migrations adicionam as tabelas e colunas desta atualização; o seed cria/atualiza as contas, locais, modalidades e produtos fictícios sem apagar os dados existentes.
+Abra <http://127.0.0.1:5173>. O front detecta esse endereço e usa a API em `http://127.0.0.1:5000/api`.
 
-O login cria uma conta comum na primeira entrada, ou associa o provedor a uma conta existente quando o provedor confirma o mesmo e-mail. O provedor deve informar e-mail verificado. As reservas continuam desativadas para as atrações DEMO.
+### Alternativa local sem MySQL (SQLite)
 
-## Variáveis de ambiente (`backend/.env`)
-`SECRET_KEY`, `JWT_SECRET_KEY` (obrigatórias), `DATABASE_URL` (obrigatória), `JWT_ACCESS_HOURS`, `CORS_ORIGINS`, `TIMEZONE`,
-`CANCELLATION_WINDOW_HOURS` (24), `COMPLETION_GRACE_HOURS` (2), `MAIL_BACKEND` (`console`|`smtp`), `MAIL_SERVER`, `MAIL_PORT`,
-`MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_USE_TLS`, `MAIL_DEFAULT_SENDER`, `FRONTEND_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Nunca versione o `.env`.
+Para navegar pelo sistema sem instalar MySQL, abra apenas o back-end SQLite:
 
-## Regras de negócio
-- **Reserva**: local + data + horário + pessoas (ou evento + quantidade de ingressos). Capacidade do local é **por horário**; do evento, total. Atrações de seed aceitam reservas fictícias para demonstração; horários, valores e vagas não representam disponibilidade real.
-  Vagas ocupadas = soma de `party_size` das reservas `PENDING`+`CONFIRMED`. Reserva nasce `CONFIRMED` (aprovação manual fica para depois).
-  Ex.: 30 vagas, 25 ocupadas, pedido de 4 → aceita; 28 ocupadas → recusa com `409 insufficient_capacity` e `available`.
-- **Concorrência**: a criação trava a linha do Evento/Local (`SELECT … FOR UPDATE`), soma, e só então insere, tudo numa transação,
-  com isolamento `READ COMMITTED` (configurado em `config.py`). Requisições simultâneas pela última vaga são serializadas pelo InnoDB.
-- **Também recusa**: horário passado/fora do funcionamento/fora da grade de `slot_minutes`, reserva ativa duplicada do mesmo usuário no mesmo horário, evento cancelado/iniciado, contas que não sejam `USER`.
-- **Cancelamento**: usuário cancela `PENDING/CONFIRMED` até **24 h antes** (configurável). Empresa cancela qualquer reserva ativa dos seus locais. Sem regras financeiras.
-- **Conclusão**: `CONFIRMED` vira `COMPLETED` automaticamente 2 h após o início (execução preguiçosa em listagens/avaliação; vira job agendado no futuro) ou manualmente pela empresa.
-- **Avaliação**: só de reserva própria `COMPLETED`, uma por reserva (`UNIQUE`), nota 1–5 (validação + `CHECK` no banco).
-- **Cancelar evento** (empresa): cancela todas as reservas, notifica participantes e envia e-mail. Capacidade não pode ficar abaixo do já reservado.
-- **Permissões**: papel lido do banco a cada requisição (nunca do cliente); `company_id` vem da sessão, nunca do payload; recursos de outra empresa/usuário respondem **404** (não vazam existência). Atrações editoriais ficam sem `company_id` até serem reivindicadas/validadas por operador.
-- **Notas**: calculadas somente a partir das avaliações de usuários após reservas concluídas; notas de outras plataformas não são importadas.
-- **Quiz**: 4 perguntas; pontuação transparente (ambiente 4 + foco 3 + formato 2 + adrenalina até 3 = 12) sobre atributos do esporte. Sem IA.
+```powershell
+cd "C:\Users\carli\Downloads\adrenaline_atualizado\adr\backend"
+& ".\.venv\Scripts\python.exe" run_sqlite.py
+```
 
-## API (resumo)
-Erros: `{"error": {"code","message","fields?"}}`. Listas: `{"items": [...], "meta": {page,per_page,total,pages}}`. Auth: `Authorization: Bearer <JWT>`.
+Depois, ligue o front com o comando acima. O banco local fica em `backend/instance/adrenaline-local.db`. SQLite é só para desenvolvimento; o controle de concorrência das reservas foi pensado para MySQL/InnoDB.
 
-| Área | Endpoints |
+## Banco de dados e migrations
+
+- A URL do banco é lida de `DATABASE_URL` (ou `MYSQL_URL`).
+- `flask db upgrade` aplica cada migration pendente sem recriar as tabelas existentes.
+- `flask seed` insere/atualiza categorias, esportes, locais, usuários e produtos de demonstração. Não use `--reset` em um banco com dados que queira preservar: esse parâmetro é para ambiente descartável.
+- Nunca use `db.create_all()` para substituir migrations em produção.
+- MySQL executa mudanças de esquema sem transação completa. Se uma migration interromper após criar tabela/coluna, leia o erro e corrija a migration antes de tentar novamente; não apague o banco nem marque a versão manualmente como aplicada.
+- Para `sport_categories`, a migration de catálogo confere tabelas, índices e colunas já existentes antes de criá-los, permitindo retomar uma tentativa interrompida.
+
+## Variáveis de ambiente
+
+O modelo fica em `backend/.env.example`. Copie para `backend/.env` e preencha apenas localmente:
+
+| Variável | Para que serve |
 |---|---|
-| Auth | `POST /api/auth/register` · `POST /api/auth/login` · `GET /api/auth/me` · `GET /api/auth/oauth/providers` · `GET /api/auth/oauth/{google\|github}` · `POST /api/auth/oauth/exchange` |
-| Perfil | `GET/PATCH /api/users/me` · `GET /api/users/me/reviews` |
-| Catálogo | `GET /api/categories[/id]` · `GET /api/sports[/id]` (`?category=&featured=1&q=`) |
-| Catálogo | `GET /api/categories` · `GET /api/sports` (`category q difficulty page per_page`; associações entre categorias não duplicam a modalidade) |
-| Locais | `GET /api/locations` (`q city sport category min_price max_price min_rating date time party_size difficulty experience_type booking_mode audience age min_duration max_duration accessible safety_info equipment_included payment_method sort page`) · `/{id}` · `/{id}/reviews` · `/{id}/availability?date=` |
-| Eventos | `GET /api/events` (`q city sport location date_from date_to upcoming`) · `/{id}` |
-| Busca / Quiz | `GET /api/search?q=&type=` · `GET /api/quiz/questions` · `POST /api/quiz/recommend` |
-| Reservas | `POST /api/reservations` · `GET /api/reservations` (`status reviewable location_id`) · `/{id}` · `PATCH /{id}/cancel` |
-| Avaliações | `POST /api/reviews` |
-| Notificações | `GET /api/notifications` · `PATCH /{id}/read` · `PATCH /read-all` |
-| Empresa | `GET/PATCH /api/company/profile` · `/dashboard` · `GET/POST /locations` · `PATCH /locations/{id}` · `GET/POST /events` · `PATCH /events/{id}` · `GET /reservations` · `PATCH /reservations/{id}/cancel\|complete` · `GET /reviews` |
-| Admin (base) | `GET /api/admin/stats` · `/users` · `PATCH /users/{id}` · `POST /categories` · `POST /sports` |
-| Saúde | `GET /api/health` |
+| `SECRET_KEY` | Segredo da sessão Flask; gere um valor longo e aleatório. |
+| `JWT_SECRET_KEY` | Assina os tokens de login; use outro segredo aleatório. |
+| `DATABASE_URL` | Endereço MySQL; localmente segue o formato `mysql+pymysql://usuario:senha@localhost:3306/adrenaline?charset=utf8mb4`. |
+| `CORS_ORIGINS` | Origens permitidas, separadas por vírgula. No desenvolvimento: `http://localhost:5173,http://127.0.0.1:5173`. |
+| `FRONTEND_URL` | Endereço do front-end; usado também no retorno do OAuth. |
+| `JWT_ACCESS_HOURS` | Duração do token JWT em horas. |
+| `TIMEZONE` | Fuso das reservas; normalmente `America/Sao_Paulo`. |
+| `CANCELLATION_WINDOW_HOURS` | Antecedência mínima para cancelamento pelo usuário; padrão 24 h. |
+| `COMPLETION_GRACE_HOURS` | Tempo após o início para concluir reservas automaticamente em listagens; padrão 2 h. |
+| `MAIL_BACKEND` e `MAIL_*` | Envio de e-mail. `console` registra a mensagem no terminal; SMTP requer servidor e credenciais. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credenciais do OAuth Google. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Credenciais do OAuth GitHub. |
+| `BEHIND_PROXY` | `true` quando a aplicação está atrás do proxy HTTPS do Railway. |
 
-## Telas (rotas por hash, ex.: `http://localhost:5173/#/locais/1`)
-`/` · `/login` · `/cadastro` · `/esportes` · `/esportes/:id` · `/locais` · `/locais/:id` · `/eventos` · `/eventos/:id` · `/pesquisa` (`/explorar`) · `/mapa` · `/quiz` ·
-`/perfil` · `/minhas-reservas` · `/notificacoes` · `/loja` · `/empresa` · `/empresa/local` · `/empresa/reservas` · `/empresa/assistente` · `/empresa/eventos` · `/empresa/avaliacoes`.
-Rotas privadas redirecionam ao login (com retorno) e papéis errados veem "Acesso não autorizado". Todas têm estados de carregamento, vazio, erro, sucesso (toasts) e 404.
+**Nunca envie `backend/.env` ao GitHub.** O `.gitignore` exclui esse arquivo; compartilhe segredos com a equipe por um canal privado e seguro, não em commits, issues ou README.
 
-## Estrutura
+## Login Google e GitHub
+
+Cadastre as URLs de callback nos respectivos painéis OAuth:
+
+- Local: `http://127.0.0.1:5000/api/auth/oauth/google/callback`
+- Local: `http://127.0.0.1:5000/api/auth/oauth/github/callback`
+- Publicado: `https://SEU-DOMINIO/api/auth/oauth/google/callback`
+- Publicado: `https://SEU-DOMINIO/api/auth/oauth/github/callback`
+
+Coloque Client ID e Client Secret nas variáveis de ambiente do back-end (localmente no `.env`; no Railway, na aba de variáveis do serviço web). O endpoint `GET /api/auth/oauth/providers` mostra se cada provedor está configurado.
+
+## Publicação no Railway
+
+O `Dockerfile` fica na raiz deste repositório (`adr/`). Ele instala as dependências Python, copia `backend` e `frontend`, espera o banco, aplica `flask db upgrade`, executa `flask seed --no-admin` e inicia Gunicorn.
+
+Para atualizar um serviço Railway já existente:
+
+1. Faça commit e push da branch ligada ao serviço web (neste projeto, `main`). O Railway inicia um novo deploy quando recebe um commit.
+2. No Railway, abra o projeto já existente e acompanhe **Deployments** do serviço web. Não crie outro serviço e não remova o serviço MySQL se já estiver em uso.
+3. Verifique se o web service aponta para este repositório e se a raiz de build contém o `Dockerfile`.
+4. O `DATABASE_URL` do serviço web deve referenciar o `MYSQL_URL` do serviço MySQL do mesmo projeto (por exemplo `${{MySQL.MYSQL_URL}}`; use o nome real do serviço).
+5. Mantenha `SECRET_KEY`, `JWT_SECRET_KEY`, `BEHIND_PROXY=true`, `FRONTEND_URL` e `CORS_ORIGINS` nas variáveis do serviço web. `FRONTEND_URL` e `CORS_ORIGINS` devem usar o domínio HTTPS gerado.
+6. Em **Settings → Networking → Public Networking**, gere ou confira o domínio público do web service. Compartilhe esse endereço.
+7. Atualize callbacks OAuth com o domínio publicado, se usar esses logins.
+
+O repositório pode ser privado; o Railway precisa ter acesso ao GitHub para clonar e publicar. O endereço do site, porém, é público para quem tiver o link. Os planos e limites da hospedagem podem mudar; verifique custos no painel Railway antes de manter os serviços ligados.
+
+## Testes e verificações disponíveis
+
+Os testes existentes usam banco temporário SQLite e não precisam tocar no MySQL da hospedagem. Para executá-los manualmente, dentro da pasta `backend`:
+
+```powershell
+& ".\.venv\Scripts\python.exe" -m pytest -v
 ```
-backend/
-  app/ (config, extensions, errors, seed) · models/ · routes/ (blueprints finos) · services/ (regras de negócio)
-  schemas/serializers.py · utils/ (auth, validação, paginação, tempo) · templates/email/
-  migrations/ (Alembic) · tests/ · scripts/concurrency_check.py
-frontend/
-  index.html · css/base.css (CSS original do protótipo; única alteração: caminhos das imagens `../assets/`) · css/app.css (camada do app)
-  js/ main · router · api · auth · session · utils · components/ (layout, ui, cards, map) · pages/*
-```
 
-## Decisões arquiteturais
+Há também `backend/scripts/concurrency_check.py`, para verificar disputa pelas últimas vagas com a API e um banco MySQL executando. Este roteiro não foi executado como parte da edição deste README.
 
-### Imagens individuais dos esportes e aventuras
+## Rotas da interface e API
 
-O seed preenche `sports.image_url` para as modalidades existentes e novas. Ele preserva as fotos locais enviadas para as atrações e aplica imagens temáticas específicas por modalidade; modalidades sem imagem específica recebem a foto representativa do seu tema. As imagens externas são carregadas pelo CDN do Unsplash e seguem a [licença Unsplash](https://unsplash.com/license).
+### Interface (rotas por hash)
 
-Fontes consultadas para as imagens temáticas: [futebol](https://unsplash.com/photos/un-homme-donnant-un-coup-de-pied-dans-un-ballon-de-soccer-au-sommet-dun-terrain-hPUT6B0HlGE), [basquete](https://unsplash.com/photos/men-playing-basketball-in-court-Iil35il081Y), [tênis](https://unsplash.com/es/fotos/hombre-jugando-al-tenis-mGqFZsxOzkQ), [mountain bike](https://unsplash.com/photos/man-riding-bicycle-on-forest-during-daytime-vykPN3DIMgk), [paraquedismo](https://unsplash.com/photos/person-in-parachute-under-blue-sky-during-daytime-0bJG9nGPQFM), [kart](https://unsplash.com/photos/go-kart-racing-on-a-sunny-day-H9pMbD_W0kk), [karatê](https://unsplash.com/photos/two-men-doing-karate-v7vcRsGdF9M), [academia](https://unsplash.com/photos/a-group-of-people-working-out-in-a-gym-trJUx6di9Xg), [trilha](https://unsplash.com/es/fotos/una-persona-caminando-por-un-sendero-en-el-bosque-I-tGOPAq-1A) e [skate](https://unsplash.com/photos/a-man-riding-a-skateboard-up-the-side-of-a-cement-ramp-5h5PF7c3ukA).
+`/`, `/login`, `/cadastro`, `/esportes`, `/esportes/:id`, `/locais`, `/locais/:id`, `/eventos`, `/eventos/:id`, `/pesquisa`, `/explorar`, `/mapa`, `/quiz`, `/loja`, `/pagamento`, `/pagamento/revisao`, `/pagamento/provedor`, `/pagamento/aguarde`, `/perfil`, `/minhas-reservas`, `/notificacoes`, `/empresa`, `/empresa/local`, `/empresa/reservas`, `/empresa/assistente`, `/empresa/eventos`, `/empresa/avaliacoes`.
 
-As URLs externas precisam de internet para carregar. As fotos locais fornecidas pela equipe ficam em `frontend/assets/imagens` e continuam disponíveis sem depender do CDN.
-- **Flask em camadas**: rotas só orquestram; regras em `services/`; serialização em `schemas/`.
-- **Strings em vez de ENUM de banco** para status/papel: adicionar `REFUNDED`/`NO_SHOW` não exige migration.
-- **Horários locais "naive"** (relógio de parede do local, `TIMEZONE`); auditoria em UTC com sufixo `Z`.
-- **Hash routing** no frontend: funciona em qualquer servidor estático. Para URLs limpas, trocar por History API + fallback do servidor.
-- **JS puro sem build**: simples de manter; `html```escapa tudo por padrão (proteção contra XSS).
-- **JWT em sessionStorage** (limitado à aba/sessão; scripts comprometidos ainda poderiam acessá-lo). Também há cabeçalhos CSP, proteção contra framing e política de referência. Antes de uso real: avaliar cookies `HttpOnly` com CSRF e adicionar rate limit persistente no login.
-- **Preparado para a Fase 2** (Post, Comment, Like, Follow, Achievement, Recommendation): novos modelos/blueprints independentes; `NotificationType.ACHIEVEMENT` já reservado.
+### API principal
 
-## Limitações conhecidas / não implementado
-- Posts, fotos de usuário enviadas, curtidas, comentários, seguidores, conquistas e recomendações avançadas (Fase 2/3 — fora do escopo).
-- Upload de arquivos: fotos de local/perfil/evento são **URLs** ou caminhos em `assets/imagens/`.
-- Pagamentos reais, gateway, reembolso e liquidação de comissão; reservas e compras mostradas como aprovadas são fictícias para apresentação (`PENDING` existe, mas hoje reserva já nasce confirmada).
-- Verificação documental verdadeira de empresas, armazenamento seguro de documentos e cobrança da taxa de cadastro: precisam de provedor e processo real; os campos e arquivos desta demonstração não fazem verificação nem cobrança.
-- Troca/recuperação de senha, verificação de e-mail, refresh token, rate limiting, painel admin (só a API-base).
-- Marcação de reservas concluídas é preguiçosa (sem job agendado); e-mails são síncronos (sem fila).
-- Interface de edição do perfil da empresa (a API `PATCH /company/profile` existe).
-- Mapa depende de internet (CDN Leaflet + tiles OSM). Para provedor com chave, ajuste `MAP` em `js/config.js` via `window.ADRENALINE_CONFIG` (a chave não deve ir para o repositório).
-- Atrações editoriais sem coordenadas confirmadas aparecem em listas, mas não recebem marcador no mapa; horários desconhecidos aparecem como “Horário não informado”. Confira valores e horários com operadores antes de habilitar reservas.
-- Planos de destaque, Flowstate Premium, publicidade e integração com meios reais de pagamento permanecem como possibilidades futuras.
+Todas as rotas abaixo usam o prefixo `/api`.
+
+| Área | Rotas mais usadas |
+|---|---|
+| Saúde | `GET /health` |
+| Login | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `GET /auth/oauth/providers`, `GET /auth/oauth/<provider>`, `POST /auth/oauth/exchange` |
+| Usuário | `GET/PATCH /users/me`, `GET /users/me/reviews` |
+| Catálogo | `GET /categories`, `GET /categories/<id>`, `GET /sports`, `GET /sports/<id>` |
+| Locais | `GET /locations`, `GET /locations/<id>`, `GET /locations/<id>/availability`, `GET /locations/<id>/reviews` |
+| Eventos | `GET /events`, `GET /events/<id>` |
+| Reservas | `POST/GET /reservations`, `GET /reservations/<id>`, `PATCH /reservations/<id>/cancel` |
+| Avaliações | `POST /reviews` |
+| Loja | `GET /marketplace/products`, `POST /marketplace/orders` |
+| Pesquisa e quiz | `GET /search`, `GET /quiz/questions`, `POST /quiz/recommend` |
+| Notificações | `GET /notifications`, `PATCH /notifications/<id>/read`, `PATCH /notifications/read-all` |
+| Empresa | `/company/profile`, `/company/dashboard`, `/company/locations`, `/company/events`, `/company/reservations`, `/company/assistant/agenda`, `/company/reviews` |
+| Administração | `/admin/stats`, `/admin/users`, `/admin/categories`, `/admin/sports` |
+
+Rotas que alteram dados exigem autenticação e podem exigir um papel específico. Os serviços validam novamente os campos e permissões no back-end; a validação visual do front-end não substitui essa verificação.
+
+## Dados de demonstração
+
+O comando `flask seed` cria contas, empresas, locais, esportes, eventos e produtos para facilitar a apresentação. As credenciais abaixo são apenas locais/de demonstração e devem ser alteradas/removidas antes de qualquer uso real:
+
+| Perfil | E-mail | Senha do seed |
+|---|---|---|
+| Usuário | `usuario@adrenaline.dev` | `Usuario@123` |
+| Usuário 2 | `usuario2@adrenaline.dev` | `Usuario@123` |
+| Empresa 1 | `empresa@adrenaline.dev` | `Empresa@123` |
+| Empresa 2 | `empresa2@adrenaline.dev` | `Empresa@123` |
+| Empresa 3 | `empresa3@adrenaline.dev` | `Empresa@123` |
+
+Contas DEMO associadas às atrações seguem `demo-<slug-do-local>@adrenaline.test`, com a senha de seed acima. Esses endereços não confirmam parceria nem verificação dos locais. O seed não cria administrador por padrão no Railway. Para criar admin localmente, use `flask create-admin email@exemplo.com` e informe a senha no prompt.
+
+## Limitações conhecidas
+
+- Não há gateway de pagamento: Pix, boleto e cartões são encenados. A confirmação registra um pedido/reserva de demonstração; não existe cobrança, reembolso ou liquidação real. Para cartão, o front-end aceita números de demonstração definidos em `payment.js`; não informe dados bancários verdadeiros.
+- A taxa de 1% em ingressos e a taxa de cadastro de local são registros de demonstração, sem transferência de dinheiro.
+- A validação de empresa e CPF/documento não verifica identidade; documentos de demonstração não são enviados ao servidor.
+- O assistente de agenda usa regras simples; não usa IA e não altera reservas automaticamente.
+- As imagens enviadas pela equipe estão em `frontend/assets/imagens/`; locais e produtos que referenciam esses arquivos dependem deles estarem no repositório. Mapas e algumas imagens externas exigem internet.
+- Upload de fotos/documentos, recuperação de senha, verificação de e-mail, gateway real, fila de e-mail, rotina agendada dedicada e funções sociais como posts/seguidores não fazem parte desta versão.
+- O JWT fica em `sessionStorage`; isto é suficiente para o protótipo, mas uma aplicação comercial precisaria de uma revisão de segurança mais abrangente.
+
+## Trabalho em equipe
+
+Convide cada integrante como colaborador no repositório privado do GitHub. Cada pessoa pode clonar o projeto e trabalhar em uma branch própria. Revisem as alterações antes de integrar em `main`, porque essa branch pode acionar o deploy automático no Railway. Não compartilhem a senha da conta GitHub nem incluam `.env` e segredos em commits.
