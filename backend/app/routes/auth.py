@@ -76,6 +76,18 @@ def _frontend_login_redirect(next_path="/", code=None, error=None):
     return redirect(f"{current_app.config['FRONTEND_URL'].rstrip('/')}/#/login?{urlencode(params)}")
 
 
+def _oauth_callback_redirect(next_path="/", code=None, error=None):
+    mobile_redirect = session.pop("oauth_mobile_redirect", None)
+    if mobile_redirect == "adrenaline://oauth/callback":
+        params = {}
+        if code:
+            params["oauth_code"] = code
+        if error:
+            params["oauth_error"] = error
+        return redirect(f"{mobile_redirect}?{urlencode(params)}")
+    return _frontend_login_redirect(next_path, code=code, error=error)
+
+
 @bp.get("/oauth/providers")
 def oauth_providers():
     return jsonify({"providers": {name: _configured(name) for name in ("google", "github")}})
@@ -88,6 +100,11 @@ def oauth_start(provider):
     client = oauth.create_client(provider)
     if not client:
         raise ApiError(503, "oauth_not_configured", "Este login social ainda não foi configurado.")
+    mobile_redirect = request.args.get("mobile_redirect_uri")
+    if mobile_redirect == "adrenaline://oauth/callback":
+        session["oauth_mobile_redirect"] = mobile_redirect
+    else:
+        session.pop("oauth_mobile_redirect", None)
     session["oauth_next"] = _safe_next(request.args.get("next", "/"))
     callback = url_for("auth.oauth_callback", provider=provider, _external=True)
     return client.authorize_redirect(callback)
@@ -100,7 +117,7 @@ def oauth_callback(provider):
     client = oauth.create_client(provider)
     next_path = _safe_next(session.pop("oauth_next", "/"))
     if not client:
-        return _frontend_login_redirect(next_path, error="not_configured")
+        return _oauth_callback_redirect(next_path, error="not_configured")
 
     try:
         token = client.authorize_access_token()
@@ -128,18 +145,18 @@ def oauth_callback(provider):
 
         user = oauth_service.sign_in(provider, subject, email, verified, name=name, photo_url=photo_url)
         handoff_code = oauth_service.create_login_code(user)
-        return _frontend_login_redirect(next_path, code=handoff_code)
+        return _oauth_callback_redirect(next_path, code=handoff_code)
     except ApiError as error:
         db.session.rollback()
         error_key = "email_unverified" if error.code == "oauth_email_unverified" else "sign_in_failed"
-        return _frontend_login_redirect(next_path, error=error_key)
+        return _oauth_callback_redirect(next_path, error=error_key)
     except OAuthError:
         db.session.rollback()
-        return _frontend_login_redirect(next_path, error="cancelled")
+        return _oauth_callback_redirect(next_path, error="cancelled")
     except Exception:
         db.session.rollback()
         current_app.logger.exception("Falha no login OAuth (%s)", provider)
-        return _frontend_login_redirect(next_path, error="sign_in_failed")
+        return _oauth_callback_redirect(next_path, error="sign_in_failed")
 
 
 @bp.post("/oauth/exchange")
@@ -147,3 +164,6 @@ def oauth_exchange():
     data = request.get_json(silent=True) or {}
     user = oauth_service.exchange_login_code(data.get("code"))
     return _token_response(user)
+
+
+
