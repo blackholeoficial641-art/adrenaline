@@ -17,8 +17,15 @@ export function loadLeaflet() {
     return leafletPromise;
 }
 
-const popupHtml = (l) => `<div class="popup"><h4>${esc(l.name)}</h4><div>${esc(l.city)}/${esc(l.state)}</div>
-    <div>${l.rating ? "★ " + l.rating + " · " : ""}${esc(money(l.avg_price))}</div><a href="#/locais/${l.id}">Ver local →</a></div>`;
+const popupHtml = (l) => {
+    const address = [l.address, [l.city, l.state].filter(Boolean).join("/")].filter(Boolean).join(" — ");
+    return `<div class="popup"><h4>${esc(l.name)}</h4><div>${esc(address)}</div>
+        <div>${l.rating ? "★ " + l.rating + " · " : ""}${esc(money(l.avg_price))}</div><a href="#/locais/${l.id}">Ver local →</a></div>`;
+};
+const hasValidCoordinates = (location) => Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))
+    && location.latitude !== null && location.latitude !== "" && location.longitude !== null && location.longitude !== ""
+    && Math.abs(Number(location.latitude)) <= 90 && Math.abs(Number(location.longitude)) <= 180
+    && !(Number(location.latitude) === 0 && Number(location.longitude) === 0);
 
 /** Desenha locais num mapa Leaflet. Retorna { focus(id), destroy() }. Em caso de falha, mostra aviso acessível. */
 export async function createMap(el, locations, { single = false, scroll = false } = {}) {
@@ -29,11 +36,11 @@ export async function createMap(el, locations, { single = false, scroll = false 
         L.tileLayer(MAP.tileUrl, { attribution: MAP.attribution, maxZoom: 19 }).addTo(map);
         const markers = new Map();
         locations.forEach((l) => {
-            if (l.latitude == null || l.longitude == null) return;
+            if (!hasValidCoordinates(l)) return;
             const m = L.marker([l.latitude, l.longitude], { title: l.name, alt: l.name }).addTo(map).bindPopup(popupHtml(l));
             markers.set(l.id, m);
         });
-        const pts = locations.filter((l) => l.latitude != null).map((l) => [l.latitude, l.longitude]);
+        const pts = locations.filter(hasValidCoordinates).map((l) => [Number(l.latitude), Number(l.longitude)]);
         if (single && pts.length === 1) map.setView(pts[0], 14);
         else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 12 });
         setTimeout(() => map.invalidateSize(), 200);

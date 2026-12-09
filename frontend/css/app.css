@@ -402,6 +402,9 @@ a.btn-primary, a.btn-secondary { display: inline-block; text-decoration: none; f
 .map-box { height: 460px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); z-index: 1; }
 .map-box.tall { height: calc(100vh - 260px); min-height: 460px; }
 .popup h4 { margin-bottom: 4px; } .popup a { color: var(--orange); font-weight: 700; }
+.geocode-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 16px; }
+.geocode-row > span { flex: 1; min-width: 220px; }
+.map-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .map-section { display: grid; grid-template-columns: 1.6fr 1fr; gap: 26px; }
 .map-list { display: flex; flex-direction: column; gap: 12px; max-height: 460px; overflow-y: auto; }
 .mini-loc { display: block; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; transition: .2s; }

@@ -2,6 +2,7 @@ import { api, ApiError } from "../api.js";
 import { auth, isUser } from "../auth.js";
 import { eventRow, locationCard } from "../components/cards.js";
 import { createMap } from "../components/map.js";
+import { geocodeAddress } from "../geocoding.js";
 import { bindPaymentMethodChoices, PAYMENT_METHOD_KEY, paymentMethodChoices } from "../components/payment-methods.js";
 import { bindStarInput, emptyState, field, formData, loadInto, media, pager, showFormError, starInput, stars, submitting, toast } from "../components/ui.js";
 import { navigate } from "../router.js";
@@ -94,6 +95,30 @@ const DAYS = (list) => (list.length === 7 ? "Todos os dias" : list.map((d) => WE
 const EXPERIENCE_LABELS = { ACTIVITY: "Atividade", LESSON: "Aula ou treinamento", SPACE_RENTAL: "Aluguel de espaço", EQUIPMENT_RENTAL: "Aluguel de equipamento", TICKET: "Ingresso", GUIDED_TOUR: "Passeio guiado", RIDE: "Passeio" };
 const BOOKING_LABELS = { PERSON: "Por pessoa", GROUP: "Por turma ou grupo", HOUR: "Por hora", TICKET: "Por ingresso", EQUIPMENT: "Por equipamento" };
 const AUDIENCE_LABELS = { ALL: "Todos os públicos", CHILDREN: "Infantil", ADULTS: "Adulto", FAMILY: "Família", GROUPS: "Grupos" };
+const hasCoordinates = (location) => location.latitude !== null && location.latitude !== undefined && location.latitude !== ""
+    && location.longitude !== null && location.longitude !== undefined && location.longitude !== ""
+    && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))
+    && !(Number(location.latitude) === 0 && Number(location.longitude) === 0);
+const formatLocationAddress = (location) => [
+    location.address,
+    [location.city, location.state].filter(Boolean).join("/"),
+].filter(Boolean).join(" — ");
+
+async function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(text); return; } catch { /* Try the older browser fallback. */ }
+    }
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.setAttribute("readonly", "");
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.select();
+    const copied = document.execCommand("copy");
+    input.remove();
+    if (!copied) throw new Error("Não foi possível copiar. Selecione e copie o endereço manualmente.");
+}
 
 export async function renderDetail({ view, params }) {
     mount(view, html`<section class="page"><div id="loc-root"><div class="skeleton" style="height:420px"></div></div></section>`);
@@ -102,6 +127,10 @@ export async function renderDetail({ view, params }) {
     try { loc = await api.get(`/locations/${params.id}`); }
     catch (e) { return mount(root, emptyState({ icon: e.status === 404 ? "🧭" : "⚠️", title: e.status === 404 ? "Local não encontrado" : "Erro ao carregar", text: e.message, action: html`<a class="btn-primary sm" href="#/locais">Ver locais</a>` })); }
     document.title = `${loc.name} | Adrenaline`;
+    const fullAddress = formatLocationAddress(loc);
+    const googleMapsUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(fullAddress);
+    const wazeUrl = "https://waze.com/ul?q=" + encodeURIComponent(fullAddress) + "&navigate=yes";
+    const coordinatesAvailable = hasCoordinates(loc);
     const photos = loc.photos.length ? loc.photos.slice(0, 3) : [{ url: null, alt: "" }];
     mount(root, html`
         <p class="crumbs"><a href="#/locais">Locais</a> / ${loc.city} / ${loc.name}</p>
@@ -122,9 +151,15 @@ export async function renderDetail({ view, params }) {
             </div>
             ${loc.accessibility_notes ? html`<p style="margin-top:14px"><strong>Acessibilidade informada:</strong> ${loc.accessibility_notes}</p>` : html`<p class="small muted" style="margin-top:14px">Acessibilidade ainda não informada.</p>`}
             ${loc.safety_notes ? html`<p style="margin-top:10px"><strong>Segurança e requisitos informados:</strong> ${loc.safety_notes}</p>` : html`<p class="small muted" style="margin-top:10px">Confirme os requisitos e orientações de segurança com o local antes de participar.</p>`}</section>
-            <section><h2>Localização</h2><p>${loc.address ? `${loc.address} — ` : ""}${loc.city}/${loc.state}</p>
-                ${loc.latitude !== null && loc.longitude !== null ? html`<div class="map-box" id="loc-map" style="height:300px;margin-top:12px"></div>
-                <p class="small" style="margin-top:8px"><a class="btn-ghost" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}#map=15/${loc.latitude}/${loc.longitude}">Abrir no OpenStreetMap ↗</a></p>` : html`<p class="small muted">Endereço e coordenadas ainda não confirmados.</p>`}</section>
+            <section><h2>Localização</h2><p>${fullAddress}</p>
+                <div class="map-box" id="loc-map" role="region" aria-label="Mapa de ${loc.name}" style="height:300px;margin-top:12px"></div>
+                <p class="small muted" id="loc-map-status" role="status" aria-live="polite">${coordinatesAvailable ? "Mapa centralizado nas coordenadas cadastradas." : "Localizando o endereço…"}</p>
+                <div class="map-actions" aria-label="Ações para este endereço">
+                    <a class="btn-secondary sm" target="_blank" rel="noopener noreferrer" href="${googleMapsUrl}">Abrir no Google Maps</a>
+                    <a class="btn-secondary sm" target="_blank" rel="noopener noreferrer" href="${wazeUrl}">Abrir no Waze</a>
+                    <button class="btn-secondary sm" type="button" id="copy-location-address">Copiar endereço</button>
+                    <span class="small muted" id="copy-address-status" role="status" aria-live="polite"></span>
+                </div></section>
             <section><h2>Preço e horários</h2><div class="facts">
                 <div class="fact"><b>Valor informado</b><span class="price">${loc.price_note || (loc.avg_price !== null && loc.avg_price !== undefined ? `${money(loc.avg_price)} por pessoa` : "Consulte o operador")}</span></div>
                 <div class="fact"><b>Horário</b>${loc.opening_time && loc.closing_time ? `${loc.opening_time} – ${loc.closing_time}` : "Não informado"}</div>
@@ -135,8 +170,38 @@ export async function renderDetail({ view, params }) {
         </div>
         <aside class="booking panel" aria-labelledby="book-h"><h2 id="book-h">Reservar</h2><div id="booking"></div></aside></div>`);
 
-    const mapPromise = loc.latitude !== null && loc.longitude !== null
-        ? createMap($("#loc-map", view), [loc], { single: true }) : Promise.resolve({ destroy() {} });
+    const mapPromise = (async () => {
+        let mappedLocation = loc;
+        if (!coordinatesAvailable) {
+            const status = $("#loc-map-status", view);
+            try {
+                const savedPostalCode = String(loc.address || "").match(/CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i)?.[1] || "";
+                const street = String(loc.address || "").replace(/,?\s*CEP\s*:?\s*\d{5}-?\d{3}\s*$/i, "").trim();
+                const result = await geocodeAddress({ street, city: loc.city, state: loc.state, postalCode: savedPostalCode });
+                mappedLocation = { ...loc, latitude: result.latitude, longitude: result.longitude };
+                status.textContent = result.precision === "address"
+                    ? "Mapa localizado pelo endereço informado."
+                    : "Endereço exato não encontrado; mapa aproximado pela cidade e UF.";
+            } catch (error) {
+                status.textContent = error.message;
+                return { destroy() {} };
+            }
+        }
+        return createMap($("#loc-map", view), [mappedLocation], { single: true });
+    })();
+    const copyButton = $("#copy-location-address", view);
+    copyButton?.addEventListener("click", async () => {
+        try {
+            await copyText(fullAddress);
+            copyButton.textContent = "Copiado!";
+            $("#copy-address-status", view).textContent = "Endereço copiado para a área de transferência.";
+            window.setTimeout(() => {
+                if (copyButton.isConnected) copyButton.textContent = "Copiar endereço";
+                const status = $("#copy-address-status", view);
+                if (status) status.textContent = "";
+            }, 1800);
+        } catch (error) { toast(error.message, "error"); }
+    });
     loadInto($("#loc-events", view), () => api.get("/events", { location: loc.id, per_page: 5 }),
         ({ items }) => items.length ? html`<div class="event-list">${items.map(eventRow)}</div>` : emptyState({ icon: "📅", title: "Nenhum evento agendado neste local" }), { skeleton: 1 });
     const loadReviews = () => loadInto($("#loc-reviews", view), () => api.get(`/locations/${loc.id}/reviews`, { per_page: 20 }),

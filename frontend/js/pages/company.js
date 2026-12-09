@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { statusBadge } from "../components/cards.js";
 import { confirmDialog, emptyState, errorState, field, formData, loading, loadInto, openModal, pager, showFormError, stars, submitting, toast } from "../components/ui.js";
+import { geocodeAddress } from "../geocoding.js";
 import { $, $$, RES_STATUS, WEEKDAYS, fmtDateTime, html, money, mount, qs } from "../utils.js";
 
 const TABS = [["/empresa", "Visão geral"], ["/empresa/local", "Meus locais"], ["/empresa/reservas", "Reservas"], ["/empresa/assistente", "Assistente"], ["/empresa/eventos", "Eventos"], ["/empresa/avaliacoes", "Avaliações"]];
@@ -61,12 +62,17 @@ const resItem = (r, actions = "") => html`<article class="list-item"><div class=
 function locationModal(loc, sports, done) {
     const mine = new Set((loc?.sports || []).map((s) => s.id));
     const days = new Set(loc?.open_days || [1, 2, 3, 4, 5, 6, 7]);
+    const storedAddress = loc?.address || "";
+    const savedPostalCode = storedAddress.match(/CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i)?.[1] || "";
+    const streetAddress = storedAddress.replace(/,?\s*CEP\s*:?\s*\d{5}-?\d{3}\s*$/i, "").trim();
     openModal({ wide: true, title: loc ? "Editar local" : "Novo local", body: html`<form id="loc-form" novalidate>
         <div class="form-grid">${field({ name: "name", label: "Nome", value: loc?.name || "", required: true })}${field({ name: "avg_price", label: "Preço médio por pessoa (R$)", type: "number", value: loc?.avg_price ?? 0, attrs: 'min="0" step="0.01"' })}</div>
         ${field({ name: "description", label: "Descrição", as: "textarea", value: loc?.description || "" })}
-        ${field({ name: "address", label: "Endereço", value: loc?.address || "", required: true })}
+        ${field({ name: "address", label: "Endereço (rua e número)", value: streetAddress, required: true })}
         <div class="form-grid">${field({ name: "city", label: "Cidade", value: loc?.city || "", required: true })}${field({ name: "state", label: "UF", value: loc?.state || "", required: true, attrs: 'maxlength="2"' })}
-        ${field({ name: "latitude", label: "Latitude", type: "number", value: loc?.latitude ?? "", required: true, attrs: 'step="any" min="-90" max="90"', hint: "Ex.: -23.5505" })}${field({ name: "longitude", label: "Longitude", type: "number", value: loc?.longitude ?? "", required: true, attrs: 'step="any" min="-180" max="180"', hint: "Ex.: -46.6333" })}
+        ${field({ name: "postal_code", label: "CEP", value: savedPostalCode, attrs: 'inputmode="numeric" autocomplete="postal-code" placeholder="00000-000"' })}</div>
+        <div class="geocode-row"><button class="btn-secondary sm" type="button" id="geocode-location">Localizar endereço</button><span class="small muted" id="geocode-status" role="status" aria-live="polite">Preencha o endereço, a cidade e a UF para buscar as coordenadas.</span></div>
+        <div class="form-grid">${field({ name: "latitude", label: "Latitude", type: "number", value: loc?.latitude ?? "", required: true, attrs: 'step="any" min="-90" max="90"', hint: "Ex.: -23.5505" })}${field({ name: "longitude", label: "Longitude", type: "number", value: loc?.longitude ?? "", required: true, attrs: 'step="any" min="-180" max="180"', hint: "Ex.: -46.6333" })}
         ${field({ name: "opening_time", label: "Abre às", type: "time", value: loc?.opening_time || "08:00", required: true })}${field({ name: "closing_time", label: "Fecha às", type: "time", value: loc?.closing_time || "18:00", required: true })}
         ${field({ name: "capacity", label: "Vagas por horário", type: "number", value: loc?.capacity ?? 10, required: true, attrs: 'min="1"' })}${field({ name: "slot_minutes", label: "Duração do horário (min)", type: "number", value: loc?.slot_minutes ?? 60, attrs: 'min="15" step="15"' })}</div>
         <h3>Detalhes da experiência</h3><div class="form-grid">
@@ -89,10 +95,36 @@ function locationModal(loc, sports, done) {
         onMount: (m, close) => {
             $$(".chip input", m).forEach((i) => i.addEventListener("change", () => i.closest(".chip").classList.toggle("on", i.checked)));
             const f = $("#loc-form", m);
+            const geocodeButton = $("#geocode-location", m);
+            const geocodeStatus = $("#geocode-status", m);
+            geocodeButton.addEventListener("click", async () => {
+                geocodeButton.disabled = true;
+                geocodeButton.textContent = "Localizando…";
+                geocodeStatus.textContent = "Buscando o endereço no OpenStreetMap…";
+                try {
+                    const result = await geocodeAddress({
+                        street: f.elements.address.value.trim(),
+                        city: f.elements.city.value.trim(),
+                        state: f.elements.state.value.trim(),
+                        postalCode: f.elements.postal_code.value.trim(),
+                    });
+                    f.elements.latitude.value = result.latitude.toFixed(6);
+                    f.elements.longitude.value = result.longitude.toFixed(6);
+                    geocodeStatus.textContent = result.precision === "address"
+                        ? "Endereço localizado. Confira as coordenadas antes de salvar."
+                        : "Não encontrei o endereço exato; usei uma posição aproximada da cidade e UF. Confira antes de salvar.";
+                } catch (error) {
+                    geocodeStatus.textContent = error.message;
+                } finally {
+                    geocodeButton.disabled = false;
+                    geocodeButton.textContent = "Localizar endereço";
+                }
+            });
             f.addEventListener("submit", async (e) => {
                 e.preventDefault();
                 const d = formData(f), num = (v) => (v === "" ? undefined : Number(v));
-                const payload = { name: d.name, description: d.description, address: d.address, city: d.city, state: d.state, latitude: num(d.latitude), longitude: num(d.longitude),
+                const address = [d.address.trim(), d.postal_code.trim() ? `CEP ${d.postal_code.trim()}` : ""].filter(Boolean).join(", ");
+                const payload = { name: d.name, description: d.description, address, city: d.city, state: d.state, latitude: num(d.latitude), longitude: num(d.longitude),
                     avg_price: num(d.avg_price) ?? 0, opening_time: d.opening_time, closing_time: d.closing_time, capacity: num(d.capacity), slot_minutes: num(d.slot_minutes) ?? 60,
                     experience_type: d.experience_type, booking_mode: d.booking_mode, duration_minutes: num(d.duration_minutes), audience: d.audience,
                     age_min: num(d.age_min), age_max: num(d.age_max), accessibility_notes: d.accessibility_notes, safety_notes: d.safety_notes,
