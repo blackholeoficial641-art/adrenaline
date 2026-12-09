@@ -9,6 +9,9 @@ export interface Sport {
 }
 export interface Location {
   id: number; name: string; city: string; state: string; address?: string | null;
+  latitude?: number | null; longitude?: number | null;
+  opening_time?: string | null; closing_time?: string | null; open_days?: number[];
+  weekly_hours?: Record<string, { opening_time: string; closing_time: string }> | null;
   description?: string | null; avg_price?: number | null; price_note?: string | null; rating?: number | null; reviews_count?: number;
   capacity?: number; accepts_reservations?: boolean;
   photos?: Array<{ url: string; alt?: string | null }>;
@@ -46,12 +49,13 @@ export function imageUri(path?: string | null): string | null {
 async function request<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown, token?: string | null): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : '/' + path;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const isMultipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isMultipart) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
   let response: Response;
   try {
     response = await fetch(API_BASE + normalizedPath, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers, body: body === undefined ? undefined : isMultipart ? body : JSON.stringify(body),
     });
   } catch {
     throw new Error('Não conectou à API em ' + API_BASE + '. Confira se o back-end está ligado e acessível pelo celular.');

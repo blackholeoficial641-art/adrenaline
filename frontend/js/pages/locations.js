@@ -162,7 +162,7 @@ export async function renderDetail({ view, params }) {
                 </div></section>
             <section><h2>Preço e horários</h2><div class="facts">
                 <div class="fact"><b>Valor informado</b><span class="price">${loc.price_note || (loc.avg_price !== null && loc.avg_price !== undefined ? `${money(loc.avg_price)} por pessoa` : "Consulte o operador")}</span></div>
-                <div class="fact"><b>Horário</b>${loc.opening_time && loc.closing_time ? `${loc.opening_time} – ${loc.closing_time}` : "Não informado"}</div>
+                <div class="fact"><b>Horários por dia</b><div class="weekly-hours-public">${loc.weekly_hours ? Object.entries(WEEKDAYS).filter(([day]) => loc.weekly_hours[day]).map(([day, label]) => html`<span>${label}: ${loc.weekly_hours[day].opening_time} – ${loc.weekly_hours[day].closing_time}</span>`) : loc.opening_time && loc.closing_time ? `${loc.opening_time} – ${loc.closing_time}` : "Não informado"}</div></div>
                 <div class="fact"><b>Dias</b>${loc.open_days?.length ? DAYS(loc.open_days) : "Não informado"}</div>
                 ${loc.accepts_reservations ? html`<div class="fact"><b>Capacidade</b>${loc.capacity} por horário</div>` : html`<div class="fact"><b>Reserva online</b>Indisponível neste cadastro</div>`}</div></section>
             <section><h2>Eventos</h2><div id="loc-events"></div></section>

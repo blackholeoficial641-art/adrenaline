@@ -1,6 +1,8 @@
 from datetime import timedelta
+from pathlib import Path
+import secrets
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, send_from_directory
 from sqlalchemy import func, select
 
 from ..errors import ApiError
@@ -18,6 +20,60 @@ from .events import serialize_events
 from .reservations import _dict as reservation_json
 
 bp = Blueprint("company", __name__, url_prefix="/api/company")
+
+
+def _valid_image_signature(upload, extension):
+    header = upload.stream.read(12)
+    upload.stream.seek(0)
+    if extension in {"jpg", "jpeg"}:
+        return header.startswith(b"\xff\xd8\xff")
+    if extension == "png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    if extension == "webp":
+        return header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+    return False
+
+
+@bp.post("/locations/photos")
+@company_required
+def upload_location_photos():
+    files = request.files.getlist("photos")
+    if not files or len(files) > 8:
+        raise ApiError(422, "invalid_photos", "Selecione de 1 a 8 imagens por envio.")
+
+    directory = Path(current_app.config["UPLOAD_FOLDER"]) / "locations"
+    directory.mkdir(parents=True, exist_ok=True)
+    result = []
+    saved_paths = []
+    try:
+        for upload in files:
+            suffix = Path(upload.filename or "").suffix.lower().lstrip(".")
+            if suffix not in {"jpg", "jpeg", "png", "webp"}:
+                raise ApiError(422, "invalid_image_type", "Use imagens JPG, PNG ou WebP.")
+            upload.stream.seek(0, 2)
+            size = upload.stream.tell()
+            upload.stream.seek(0)
+            if size <= 0 or size > 5 * 1024 * 1024:
+                raise ApiError(422, "invalid_image_size", "Cada imagem deve ter até 5 MB.")
+            if not _valid_image_signature(upload, suffix):
+                raise ApiError(422, "invalid_image", "Um dos arquivos não parece ser uma imagem válida.")
+
+            filename = secrets.token_hex(16) + "." + suffix
+            target = directory / filename
+            upload.save(target)
+            saved_paths.append(target)
+            result.append({"url": "/api/company/uploads/locations/" + filename, "alt": ""})
+    except Exception:
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
+        raise
+    return jsonify({"items": result}), 201
+
+
+@bp.get("/uploads/locations/<path:filename>")
+def uploaded_location_photo(filename):
+    directory = Path(current_app.config["UPLOAD_FOLDER"]) / "locations"
+    return send_from_directory(directory, filename, max_age=3600)
 
 
 @bp.get("/profile")

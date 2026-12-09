@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { API_BASE } from "../config.js";
 import { statusBadge } from "../components/cards.js";
 import { confirmDialog, emptyState, errorState, field, formData, loading, loadInto, openModal, pager, showFormError, stars, submitting, toast } from "../components/ui.js";
 import { geocodeAddress } from "../geocoding.js";
@@ -65,6 +66,9 @@ function locationModal(loc, sports, done) {
     const storedAddress = loc?.address || "";
     const savedPostalCode = storedAddress.match(/CEP\s*:?\s*(\d{5}-?\d{3})\s*$/i)?.[1] || "";
     const streetAddress = storedAddress.replace(/,?\s*CEP\s*:?\s*\d{5}-?\d{3}\s*$/i, "").trim();
+    const hoursForDay = (n) => loc?.weekly_hours?.[n] || { opening_time: loc?.opening_time || "08:00", closing_time: loc?.closing_time || "18:00" };
+    let savedPhotos = (loc?.photos || []).map((photo) => ({ url: photo.url, alt: photo.alt || "" }));
+    let pendingPhotos = [];
     openModal({ wide: true, title: loc ? "Editar local" : "Novo local", body: html`<form id="loc-form" novalidate>
         <div class="form-grid">${field({ name: "name", label: "Nome", value: loc?.name || "", required: true })}${field({ name: "avg_price", label: "Preço médio por pessoa (R$)", type: "number", value: loc?.avg_price ?? 0, attrs: 'min="0" step="0.01"' })}</div>
         ${field({ name: "description", label: "Descrição", as: "textarea", value: loc?.description || "" })}
@@ -73,7 +77,6 @@ function locationModal(loc, sports, done) {
         ${field({ name: "postal_code", label: "CEP", value: savedPostalCode, attrs: 'inputmode="numeric" autocomplete="postal-code" placeholder="00000-000"' })}</div>
         <div class="geocode-row"><button class="btn-secondary sm" type="button" id="geocode-location">Localizar endereço</button><span class="small muted" id="geocode-status" role="status" aria-live="polite">Preencha o endereço, a cidade e a UF para buscar as coordenadas.</span></div>
         <div class="form-grid">${field({ name: "latitude", label: "Latitude", type: "number", value: loc?.latitude ?? "", required: true, attrs: 'step="any" min="-90" max="90"', hint: "Ex.: -23.5505" })}${field({ name: "longitude", label: "Longitude", type: "number", value: loc?.longitude ?? "", required: true, attrs: 'step="any" min="-180" max="180"', hint: "Ex.: -46.6333" })}
-        ${field({ name: "opening_time", label: "Abre às", type: "time", value: loc?.opening_time || "08:00", required: true })}${field({ name: "closing_time", label: "Fecha às", type: "time", value: loc?.closing_time || "18:00", required: true })}
         ${field({ name: "capacity", label: "Vagas por horário", type: "number", value: loc?.capacity ?? 10, required: true, attrs: 'min="1"' })}${field({ name: "slot_minutes", label: "Duração do horário (min)", type: "number", value: loc?.slot_minutes ?? 60, attrs: 'min="15" step="15"' })}</div>
         <h3>Detalhes da experiência</h3><div class="form-grid">
         ${field({ name: "experience_type", label: "Tipo de experiência", as: "select", value: loc?.experience_type || "ACTIVITY", options: [["ACTIVITY", "Atividade"], ["LESSON", "Aula ou treinamento"], ["SPACE_RENTAL", "Aluguel de espaço"], ["EQUIPMENT_RENTAL", "Aluguel de equipamento"], ["TICKET", "Ingresso"], ["GUIDED_TOUR", "Passeio guiado"], ["RIDE", "Passeio"]] })}
@@ -85,16 +88,77 @@ function locationModal(loc, sports, done) {
         ${field({ name: "accessibility_notes", label: "Acessibilidade (informações confirmadas)", as: "textarea", value: loc?.accessibility_notes || "", hint: "Descreva recursos disponíveis; não marque recursos que o local não confirmou." })}
         ${field({ name: "safety_notes", label: "Segurança e requisitos", as: "textarea", value: loc?.safety_notes || "", hint: "Equipamentos, instrução, idade, saúde e cuidados que a empresa confirmou." })}
         <label class="chip ${loc?.equipment_included ? "on" : ""}"><input type="checkbox" name="equipment_included" ${loc?.equipment_included ? "checked" : ""}> Equipamento incluído (informação da empresa)</label>
-        <fieldset class="field" data-field="open_days" style="border:0;padding:0"><legend>Dias de funcionamento</legend><div class="checks">${Object.entries(WEEKDAYS).map(([n, l]) => html`<label class="chip ${days.has(Number(n)) ? "on" : ""}"><input type="checkbox" name="open_days" value="${n}" ${days.has(Number(n)) ? "checked" : ""}> ${l}</label>`)}</div></fieldset>
+        <fieldset class="field" data-field="open_days" style="border:0;padding:0"><legend>Dias de funcionamento</legend><p class="hint">Os dias selecionados ficam destacados. Ative um dia para definir o horário dele.</p><div class="checks">${Object.entries(WEEKDAYS).map(([n, l]) => html`<label class="chip ${days.has(Number(n)) ? "on" : ""}"><input type="checkbox" name="open_days" value="${n}" ${days.has(Number(n)) ? "checked" : ""}> ${l}</label>`)}</div>
+            <div class="weekly-hours" id="weekly-hours">${Object.entries(WEEKDAYS).map(([n, l]) => { const h = hoursForDay(n); const active = days.has(Number(n)); return html`<div class="weekly-hours-row" data-schedule-day="${n}" ${active ? "" : "hidden"}><strong>${l}</strong>${field({ name: `opening_time_${n}`, label: "Abre às", type: "time", value: h.opening_time, required: active })}${field({ name: `closing_time_${n}`, label: "Fecha às", type: "time", value: h.closing_time, required: active })}</div>`; })}</div>
+        </fieldset>
         <fieldset class="field" data-field="sport_ids" style="border:0;padding:0"><legend>Esportes oferecidos</legend><div class="checks">${sports.map((s) => html`<label class="chip ${mine.has(s.id) ? "on" : ""}"><input type="checkbox" name="sport_ids" value="${s.id}" ${mine.has(s.id) ? "checked" : ""}> ${s.name}</label>`)}</div></fieldset>
-        ${field({ name: "photos", label: "Fotos (uma URL por linha)", as: "textarea", value: (loc?.photos || []).map((p) => p.url).join("\n"), hint: "Use links https:// ou caminhos assets/imagens/arquivo.jpg." })}
+        <div class="field"><label for="location-photos">Fotos do local</label><input id="location-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="location-photos-help location-photos-status"><p class="hint" id="location-photos-help">Escolha até 8 imagens JPG, PNG ou WebP, com no máximo 5 MB cada.</p><p class="hint" id="location-photos-status" role="status" aria-live="polite"></p><div class="photo-upload-grid" id="location-photo-preview"></div></div>
         ${loc ? "" : html`<div class="demo-notice"><strong>Taxa demonstrativa por local: R$ 19,90.</strong><br>Escolha uma forma para registrar a simulação; nenhum dinheiro será cobrado.</div>${field({ name: "listing_fee_method", label: "Pagamento simulado da taxa", as: "select", options: [["PIX", "Pix simulado"], ["CARD", "Cartão simulado"]] })}`}
         <label class="chip ${loc?.accepts_reservations === false ? "" : "on"}"><input type="checkbox" name="accepts_reservations" ${loc?.accepts_reservations === false ? "" : "checked"}> Aceita reservas online</label>
         ${loc ? html` <label class="chip ${loc.is_active ? "on" : ""}"><input type="checkbox" name="is_active" ${loc.is_active ? "checked" : ""}> Local ativo (visível ao público)</label>` : ""}
         <div class="modal-actions"><button class="btn-primary sm" type="submit">${loc ? "Salvar alterações" : "Criar local"}</button></div></form>`,
         onMount: (m, close) => {
-            $$(".chip input", m).forEach((i) => i.addEventListener("change", () => i.closest(".chip").classList.toggle("on", i.checked)));
+            $$(".chip input", m).forEach((i) => i.addEventListener("change", () => {
+                i.closest(".chip").classList.toggle("on", i.checked);
+                if (i.name === "open_days") {
+                    const row = $(`[data-schedule-day="${i.value}"]`, m);
+                    if (row) { row.hidden = !i.checked; row.querySelectorAll("input").forEach((input) => { input.required = i.checked; }); }
+                }
+            }));
             const f = $("#loc-form", m);
+            const fileInput = $("#location-photos", m);
+            const photoPreview = $("#location-photo-preview", m);
+            const photoStatus = $("#location-photos-status", m);
+            const renderPhotoPreview = () => {
+                photoPreview.replaceChildren();
+                const appendTile = (src, alt, removeLabel, onRemove) => {
+                    const tile = document.createElement("div");
+                    tile.className = "photo-upload-tile";
+                    const image = document.createElement("img");
+                    image.src = src;
+                    image.alt = alt || "Prévia da foto do local";
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "photo-upload-remove";
+                    remove.textContent = "Remover";
+                    remove.setAttribute("aria-label", removeLabel);
+                    remove.addEventListener("click", onRemove);
+                    tile.append(image, remove);
+                    photoPreview.append(tile);
+                };
+                savedPhotos.forEach((photo, index) => appendTile(photo.url.startsWith("/api/company/uploads/") ? new URL(photo.url, API_BASE.replace(/\/api\/?$/, "")).href : photo.url, photo.alt, "Remover foto " + (index + 1), () => {
+                    savedPhotos.splice(index, 1);
+                    renderPhotoPreview();
+                }));
+                pendingPhotos.forEach((photo, index) => appendTile(photo.preview, photo.file.name, "Remover foto selecionada " + (index + 1), () => {
+                    URL.revokeObjectURL(photo.preview);
+                    pendingPhotos.splice(index, 1);
+                    renderPhotoPreview();
+                }));
+            };
+            renderPhotoPreview();
+            fileInput.addEventListener("change", () => {
+                const chosen = Array.from(fileInput.files || []);
+                const remaining = Math.max(0, 8 - savedPhotos.length - pendingPhotos.length);
+                const valid = [];
+                const rejected = [];
+                for (const file of chosen) {
+                    const extension = file.name.split(".").pop().toLowerCase();
+                    if (!["jpg", "jpeg", "png", "webp"].includes(extension) || (file.type && !["image/jpeg", "image/png", "image/webp"].includes(file.type))) {
+                        rejected.push(file.name + " (formato não aceito)");
+                    } else if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+                        rejected.push(file.name + " (maior que 5 MB)");
+                    } else if (valid.length < remaining) {
+                        valid.push(file);
+                    } else rejected.push(file.name + " (limite de 8 fotos atingido)");
+                }
+                pendingPhotos.push(...valid.map((file) => ({ file, preview: URL.createObjectURL(file) })));
+                photoStatus.textContent = rejected.length
+                    ? "Alguns arquivos não foram adicionados: " + rejected.join(", ")
+                    : valid.length ? valid.length + " foto(s) selecionada(s). Salve o local para enviar." : "Nenhuma foto nova selecionada.";
+                fileInput.value = "";
+                renderPhotoPreview();
+            });
             const geocodeButton = $("#geocode-location", m);
             const geocodeStatus = $("#geocode-status", m);
             geocodeButton.addEventListener("click", async () => {
@@ -122,21 +186,42 @@ function locationModal(loc, sports, done) {
             });
             f.addEventListener("submit", async (e) => {
                 e.preventDefault();
+                const submitButton = $("button[type=submit]", f);
+                submitButton.disabled = true;
+                try {
                 const d = formData(f), num = (v) => (v === "" ? undefined : Number(v));
                 const address = [d.address.trim(), d.postal_code.trim() ? `CEP ${d.postal_code.trim()}` : ""].filter(Boolean).join(", ");
+                const checkedDays = $$("input[name=open_days]:checked", f).map((i) => Number(i.value));
+                const weeklyHours = Object.fromEntries(checkedDays.map((day) => [String(day), {
+                    opening_time: f.elements[`opening_time_${day}`].value,
+                    closing_time: f.elements[`closing_time_${day}`].value,
+                }]));
+                const firstHours = weeklyHours[String(checkedDays[0])] || { opening_time: "08:00", closing_time: "18:00" };
+                let photoItems = [...savedPhotos];
+                if (pendingPhotos.length) {
+                    const imageData = new FormData();
+                    pendingPhotos.forEach(({ file }) => imageData.append("photos", file));
+                    const uploaded = await api.post("/company/locations/photos", imageData);
+                    photoItems = [...photoItems, ...(uploaded.items || [])];
+                    savedPhotos = photoItems;
+                    pendingPhotos.forEach(({ preview }) => URL.revokeObjectURL(preview));
+                    pendingPhotos = [];
+                    renderPhotoPreview();
+                    photoStatus.textContent = "Fotos enviadas. Salve o local para concluir.";
+                }
                 const payload = { name: d.name, description: d.description, address, city: d.city, state: d.state, latitude: num(d.latitude), longitude: num(d.longitude),
-                    avg_price: num(d.avg_price) ?? 0, opening_time: d.opening_time, closing_time: d.closing_time, capacity: num(d.capacity), slot_minutes: num(d.slot_minutes) ?? 60,
+                    avg_price: num(d.avg_price) ?? 0, opening_time: firstHours.opening_time, closing_time: firstHours.closing_time, weekly_hours: weeklyHours, capacity: num(d.capacity), slot_minutes: num(d.slot_minutes) ?? 60,
                     experience_type: d.experience_type, booking_mode: d.booking_mode, duration_minutes: num(d.duration_minutes), audience: d.audience,
                     age_min: num(d.age_min), age_max: num(d.age_max), accessibility_notes: d.accessibility_notes, safety_notes: d.safety_notes,
                     equipment_included: !!$("input[name=equipment_included]", f).checked,
-                    open_days: $$("input[name=open_days]:checked", f).map((i) => Number(i.value)), sport_ids: $$("input[name=sport_ids]:checked", f).map((i) => Number(i.value)),
-                    photos: d.photos.split("\n").map((l) => l.trim()).filter(Boolean), accepts_reservations: !!$("input[name=accepts_reservations]", f).checked };
+                    open_days: checkedDays, sport_ids: $$("input[name=sport_ids]:checked", f).map((i) => Number(i.value)),
+                    photos: photoItems, accepts_reservations: !!$("input[name=accepts_reservations]", f).checked };
                 if (loc) payload.is_active = !!$("input[name=is_active]", f).checked;
                 else payload.listing_fee_method = d.listing_fee_method;
-                try {
-                    await submitting($("button[type=submit]", f), () => (loc ? api.patch(`/company/locations/${loc.id}`, payload) : api.post("/company/locations", payload)));
+                    await submitting(submitButton, () => (loc ? api.patch(`/company/locations/${loc.id}`, payload) : api.post("/company/locations", payload)));
                     toast(loc ? "Local atualizado!" : "Local criado!", "success"); close(); done();
                 } catch (err) { showFormError(f, err); }
+                finally { submitButton.disabled = false; }
             });
         } });
 }
@@ -148,7 +233,7 @@ export async function renderLocais({ view }) {
     let items = [];
     const load = () => loadInto(body, async () => (items = (await api.get("/company/locations")).items), (list) => list.length
         ? html`<div class="stack">${list.map((l) => html`<article class="list-item"><div class="grow"><h3>${l.name} ${l.is_active ? "" : html`<span class="badge mute">Inativo</span>`}</h3>
-            <p class="muted small">${l.city}/${l.state} · ${money(l.avg_price)} · ${l.opening_time}–${l.closing_time} · ${l.capacity} vagas/horário · ${l.sports.map((s) => s.name).join(", ") || "sem esportes"}</p>
+            <p class="muted small">${l.city}/${l.state} · ${money(l.avg_price)} · ${l.weekly_hours ? "horários por dia" : `${l.opening_time}–${l.closing_time}`} · ${l.capacity} vagas/horário · ${l.sports.map((s) => s.name).join(", ") || "sem esportes"}</p>
             <p class="small">${stars(l.rating)} <span class="muted">${l.reviews_count} avaliação(ões)</span></p></div>
             <a class="btn-secondary sm" href="#/locais/${l.id}">Ver página</a><button type="button" class="btn-primary sm" data-edit="${l.id}">Editar</button></article>`)}</div>`
         : emptyState({ icon: "📍", title: "Você ainda não tem locais", text: "Cadastre seu primeiro local para começar a receber reservas.", action: html`<button class="btn-primary sm" type="button" id="empty-new">Cadastrar local</button>` }), { skeleton: 2 })

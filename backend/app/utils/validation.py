@@ -142,11 +142,13 @@ class Validator:
         out = []
         for item in v:
             url = item.get("url") if isinstance(item, dict) else item
-            if not isinstance(url, str) or not re.match(r"^(https?://|assets/)", url.strip()) or len(url) > 255:
+            normalized_url = url.strip() if isinstance(url, str) else ""
+            uploaded_photo = re.fullmatch(r"/api/company/uploads/locations/[a-f0-9]{32}\.(?:jpg|jpeg|png|webp)", normalized_url)
+            if not normalized_url or not (re.match(r"^(https?://|assets/)", normalized_url) or uploaded_photo) or len(normalized_url) > 255:
                 self.errors[field] = "URLs inválidas (use http(s):// ou assets/...)."
                 return None
             alt = item.get("alt") if isinstance(item, dict) else None
-            out.append({"url": url.strip(), "alt": (alt or "")[:200] or None})
+            out.append({"url": normalized_url, "alt": (alt or "")[:200] or None})
         return out
 
     def raise_if_errors(self):

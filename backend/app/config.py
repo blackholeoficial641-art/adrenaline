@@ -1,6 +1,7 @@
 """Configuração centralizada. Todos os segredos vêm de variáveis de ambiente (.env)."""
 import os
 from datetime import timedelta
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -15,7 +16,8 @@ def _bool(value, default=False):
 
 class Config:
     # O protótipo recebe URLs e dados pequenos; uploads de documentos não são aceitos.
-    MAX_CONTENT_LENGTH = 2 * 1024 * 1024
+    MAX_CONTENT_LENGTH = 42 * 1024 * 1024
+    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER") or str(Path(__file__).resolve().parents[1] / "uploads")
     SECRET_KEY = os.getenv("SECRET_KEY")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=int(os.getenv("JWT_ACCESS_HOURS", "12")))

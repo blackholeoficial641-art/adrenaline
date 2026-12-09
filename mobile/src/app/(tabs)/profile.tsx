@@ -76,6 +76,7 @@ export default function ProfileScreen() {
       <Text style={[styles.kicker, { color: colors.accent }]}>SUA CONTA</Text>
       <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Olá, {user.name.split(' ')[0]}</Text>
       <Text style={[styles.muted, { color: colors.textSecondary }]}>{user.email}</Text>
+      {user.role === 'COMPANY' ? <Pressable accessibilityRole="button" onPress={() => router.push('/company/locations')} style={styles.primaryButton}><Text style={styles.primaryText}>Gerenciar locais e fotos</Text></Pressable> : null}
       <View style={[styles.panel, { backgroundColor: colors.backgroundElement, borderColor: colors.line }]}>
         <Text accessibilityRole="header" style={[styles.panelTitle, { color: colors.text }]}>Minhas reservas</Text>
         <Pressable accessibilityRole="button" onPress={() => void loadReservations()} style={styles.refresh}><Text style={{ color: colors.accent, fontWeight: '800' }}>Atualizar</Text></Pressable>

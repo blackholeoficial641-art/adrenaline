@@ -1,3 +1,5 @@
+from datetime import time as datetime_time
+
 from sqlalchemy import func, or_
 from decimal import Decimal
 from math import asin, cos, isfinite, radians, sin, sqrt
@@ -178,13 +180,43 @@ def validate_location_payload(data, partial=False):
             out["open_days"] = ",".join(str(d) for d in sorted(days))
     elif not partial:
         out["open_days"] = "1,2,3,4,5,6,7"
+    if v.has("weekly_hours"):
+        raw_hours = v.data.get("weekly_hours")
+        if raw_hours is None:
+            out["weekly_hours"] = None
+        elif not isinstance(raw_hours, dict) or not raw_hours:
+            v.errors["weekly_hours"] = "Informe ao menos um dia com horário de funcionamento."
+        else:
+            parsed_hours = {}
+            for raw_day, raw_interval in raw_hours.items():
+                try:
+                    day = int(raw_day)
+                except (TypeError, ValueError):
+                    day = 0
+                if day < 1 or day > 7 or not isinstance(raw_interval, dict):
+                    v.errors["weekly_hours"] = "Cada horário deve corresponder a um dia da semana."
+                    continue
+                try:
+                    opening = datetime_time.fromisoformat(str(raw_interval.get("opening_time", ""))[:5])
+                    closing = datetime_time.fromisoformat(str(raw_interval.get("closing_time", ""))[:5])
+                except ValueError:
+                    v.errors[f"weekly_hours.{day}"] = "Informe horários válidos no formato HH:MM."
+                    continue
+                parsed_hours[str(day)] = {
+                    "opening_time": opening.strftime("%H:%M"),
+                    "closing_time": closing.strftime("%H:%M"),
+                }
+            if parsed_hours:
+                selected_days = set(parsed_hours)
+                if days is not None and selected_days != {str(day) for day in days}:
+                    v.errors["weekly_hours"] = "Os horários precisam corresponder aos dias selecionados."
+                elif not partial or days is None:
+                    out["open_days"] = ",".join(str(day) for day in sorted(map(int, selected_days)))
+                out["weekly_hours"] = parsed_hours
     sport_ids = v.id_list("sport_ids")
     photos = v.photo_list("photos")
     v.raise_if_errors()
 
-    ot, ct = out.get("opening_time"), out.get("closing_time")
-    if ot and ct and ot >= ct:
-        raise ApiError(422, "validation_error", "Dados inválidos.", fields={"closing_time": "Deve ser após a abertura."})
     return out, sport_ids, photos
 
 
@@ -225,9 +257,6 @@ def update_location(company, location_id, data):
     if age_min is not None and age_max is not None and age_min > age_max:
         raise ApiError(422, "validation_error", "Dados inválidos.",
                        fields={"age_max": "A idade máxima deve ser maior ou igual à idade mínima."})
-    ot, ct = out.get("opening_time", loc.opening_time), out.get("closing_time", loc.closing_time)
-    if ot >= ct:
-        raise ApiError(422, "validation_error", "Dados inválidos.", fields={"closing_time": "Deve ser após a abertura."})
     _apply(loc, out, sport_ids, photos)
     db.session.commit()
     return loc

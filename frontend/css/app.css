@@ -101,9 +101,19 @@ a.btn-primary, a.btn-secondary { display: inline-block; text-decoration: none; f
 .chip:has(input:checked), .chip.on { background: var(--orange); border-color: var(--orange); color: #fff; }
 .chip input { position: absolute; opacity: 0; width: 0; height: 0; }
 .chip:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+.weekly-hours { display: grid; gap: 10px; margin-top: 10px; }
+.weekly-hours-row { display: grid; grid-template-columns: minmax(90px, .6fr) 1fr 1fr; align-items: end; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.weekly-hours-row[hidden] { display: none; }
+.weekly-hours-row > strong { padding: 0 0 12px; }
+.weekly-hours-public { display: grid; gap: 4px; }
+.photo-upload-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+.photo-upload-tile { position: relative; min-height: 100px; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.photo-upload-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-upload-remove { position: absolute; right: 5px; bottom: 5px; padding: 5px 8px; border: 0; border-radius: 7px; background: rgba(17, 25, 31, .88); color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
 .radio-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
 .radio-tabs .chip { flex: 1; justify-content: center; padding: 12px; border-radius: 10px; }
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .weekly-hours-row { grid-template-columns: 1fr 1fr; } .weekly-hours-row > strong { grid-column: 1 / -1; padding: 0; } }
 
 /* ---------- Cards ---------- */
 .media { background-size: cover; background-position: center; position: relative; background-color: var(--sand); }
@@ -235,6 +245,8 @@ a.btn-primary, a.btn-secondary { display: inline-block; text-decoration: none; f
 :root[data-theme="dark"] .option,
 :root[data-theme="dark"] .slot,
 :root[data-theme="dark"] .chip { background-color: #17212a; color: var(--ink); border-color: var(--line); }
+:root[data-theme="dark"] .chip:has(input:checked),
+:root[data-theme="dark"] .chip.on { background-color: var(--orange); color: #fff; border-color: var(--orange); }
 :root[data-theme="dark"] .oauth-button:hover,
 :root[data-theme="dark"] .modal-close:hover,
 :root[data-theme="dark"] .icon-btn:hover { background-color: #293541; }

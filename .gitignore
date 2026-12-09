@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 venv/
 backend/instance/
+backend/uploads/
 .railway/
 .pytest_cache/
 node_modules/

@@ -6,6 +6,8 @@ App em Expo SDK 57, React Native, TypeScript e Expo Router. Ele usa a API Flask 
 
 - Início, esportes, categorias e locais com busca.
 - Detalhes dos locais, fotos, orientações, avaliações exibidas e horários disponíveis.
+- Mapa interativo OpenStreetMap nos detalhes do local, com marcador, endereço, links para Google Maps/Waze e cópia do endereço.
+- Localização pelo endereço com busca aproximada por cidade/UF se as coordenadas não estiverem cadastradas.
 - Escolha de data, horário e quantidade de pessoas; vagas esgotadas ficam desabilitadas.
 - Login e cadastro com e-mail e senha, Google e GitHub quando configurados na API.
 - Loja com catálogo, estoque, sacola e checkout.
@@ -14,7 +16,7 @@ App em Expo SDK 57, React Native, TypeScript e Expo Router. Ele usa a API Flask 
 - Pagamentos demonstrativos por Pix, boleto, Visa e Mastercard. Não solicita dados de cartão nem faz cobrança.
 - Perfil com reservas e opção de cancelar dentro do prazo permitido.
 
-A versão mobile ainda não replica o painel administrativo de desktop. A API social precisa incluir o callback mobile que está no código do back-end.
+O app oferece à conta de empresa uma área para escolher os locais cadastrados, selecionar uma miniatura de capa separada e gerenciar a galeria. O painel completo de reservas e eventos da empresa continua disponível no site web. A API social precisa incluir o callback mobile que está no código do back-end.
 
 ## Executar localmente no VS Code
 
@@ -61,6 +63,10 @@ Depois de alterar o callback OAuth no back-end, publique essa atualização no s
 - src/app/(tabs)/explore.tsx: catálogo de esportes.
 - src/app/(tabs)/locations.tsx: locais pesquisáveis.
 - src/app/locations/[id].tsx: detalhes, disponibilidade e reserva.
+- src/app/company/locations/index.tsx e src/app/company/locations/[id].tsx: seleção dos locais da empresa e gerenciamento de miniatura/galeria.
+- src/lib/api.ts: chamadas à API, incluindo envio multipart de arquivos selecionados no celular.
+- src/components/location-map.tsx: mapa interativo Leaflet dentro de uma WebView.
+- src/lib/geocoding.ts: busca de coordenadas pelo Nominatim/OpenStreetMap.
 - src/app/events.tsx e src/app/events/[id].tsx: agenda e ingressos.
 - src/app/shop.tsx: loja e sacola.
 - src/app/quiz.tsx: quiz de recomendação.

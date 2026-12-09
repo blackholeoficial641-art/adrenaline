@@ -15,10 +15,13 @@ async function request(method, path, { body, query } = {}) {
     const headers = { Accept: "application/json" };
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const isMultipart = typeof FormData !== "undefined" && body instanceof FormData;
+    if (body !== undefined && !isMultipart) headers["Content-Type"] = "application/json";
     let res;
     try {
-        res = await fetch(API_BASE + path + (query ? qs(query) : ""), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+        res = await fetch(API_BASE + path + (query ? qs(query) : ""), {
+            method, headers, body: body === undefined ? undefined : isMultipart ? body : JSON.stringify(body),
+        });
     } catch {
         throw new ApiError(0, "network", "Não foi possível conectar ao servidor. Verifique se a API está rodando.");
     }

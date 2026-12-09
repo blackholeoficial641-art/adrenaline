@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from ..extensions import db
 from .catalog import location_sports
@@ -22,6 +22,7 @@ class Location(TimestampMixin, db.Model):
     opening_time = db.Column(db.Time)
     closing_time = db.Column(db.Time)
     open_days = db.Column(db.String(20), default="1,2,3,4,5,6,7")  # ISO: 1=segunda ... 7=domingo; NULL = não informado
+    weekly_hours = db.Column(db.JSON, nullable=True)  # weekday -> opening/closing time
     slot_minutes = db.Column(db.Integer, nullable=False, default=60)
     capacity = db.Column(db.Integer, nullable=False)  # vagas POR horário (slot)
     accepts_reservations = db.Column(db.Boolean, nullable=False, default=True)
@@ -45,26 +46,63 @@ class Location(TimestampMixin, db.Model):
 
     @property
     def open_days_list(self):
+        if self.weekly_hours is not None:
+            try:
+                return sorted(int(day) for day, hours in self.weekly_hours.items()
+                              if str(day).isdigit() and 1 <= int(day) <= 7 and isinstance(hours, dict))
+            except (AttributeError, TypeError, ValueError):
+                return []
         return [int(d) for d in self.open_days.split(",") if d.strip()] if self.open_days else []
+
+    def _hours_for_day(self, day):
+        if self.weekly_hours is not None:
+            entry = self.weekly_hours.get(str(day.isoweekday()))
+            if not isinstance(entry, dict):
+                return None
+            try:
+                opening = time.fromisoformat(str(entry.get("opening_time", ""))[:5])
+                closing = time.fromisoformat(str(entry.get("closing_time", ""))[:5])
+                return opening, closing
+            except ValueError:
+                return None
+        if day.isoweekday() not in self.open_days_list or not self.opening_time or not self.closing_time:
+            return None
+        return self.opening_time, self.closing_time
+
+    def _interval_for_day(self, day):
+        hours = self._hours_for_day(day)
+        if not hours:
+            return None
+        opening, closing = hours
+        start = datetime.combine(day, opening)
+        end_day = day + timedelta(days=1) if closing <= opening else day
+        return start, datetime.combine(end_day, closing)
 
     def opening_status(self, now):
         """Return open/closed/unknown from published hours, without guessing missing schedules."""
-        if not self.open_days or not self.opening_time or not self.closing_time:
+        if self.weekly_hours is None and (not self.open_days or not self.opening_time or not self.closing_time):
             return "unknown"
-        if now.isoweekday() not in self.open_days_list:
-            return "closed"
-        return "open" if self.opening_time <= now.time() < self.closing_time else "closed"
+        for day in (now.date(), now.date() - timedelta(days=1)):
+            interval = self._interval_for_day(day)
+            if interval and interval[0] <= now < interval[1]:
+                return "open"
+        return "closed"
 
     def slots_for(self, day):
         """Horários de início disponíveis em `day` (lista de datetime). Vazio se fechado nesse dia."""
-        if not self.opening_time or not self.closing_time or day.isoweekday() not in self.open_days_list:
-            return []
-        slots, cur = [], datetime.combine(day, self.opening_time)
-        end, step = datetime.combine(day, self.closing_time), timedelta(minutes=self.slot_minutes)
-        while cur + step <= end:
-            slots.append(cur)
-            cur += step
-        return slots
+        step = timedelta(minutes=self.slot_minutes)
+        slots = []
+        # Include overnight starts from the previous weekday under their real date.
+        for operating_day in (day - timedelta(days=1), day):
+            interval = self._interval_for_day(operating_day)
+            if not interval:
+                continue
+            cur, end = interval[0], interval[1]
+            while cur + step <= end:
+                if cur.date() == day:
+                    slots.append(cur)
+                cur += step
+        return sorted(slots)
 
 
 class LocationPhoto(db.Model):

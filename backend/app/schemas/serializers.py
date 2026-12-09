@@ -7,6 +7,12 @@ def _num(v):
     return float(v) if v is not None else None
 
 
+def _photo_url(url):
+    if url and url.startswith("/api/company/uploads/locations/"):
+        return url
+    return url
+
+
 def category_dict(c, with_sports=False):
     d = {"id": c.id, "name": c.name, "slug": c.slug, "icon": c.icon, "description": c.description}
     if with_sports:
@@ -49,7 +55,7 @@ def location_dict(loc, rating=(None, 0), detail=False):
         "price_note": loc.price_note,
         "rating": round(float(avg), 1) if avg is not None else None, "reviews_count": count or 0,
         "sports": [{"id": s.id, "name": s.name, "slug": s.slug, "category": s.category.name} for s in loc.sports],
-        "photos": [{"url": p.url, "alt": p.alt} for p in loc.photos],
+        "photos": [{"url": _photo_url(p.url), "alt": p.alt} for p in loc.photos],
         "accepts_reservations": loc.accepts_reservations,
         "opening_status": loc.opening_status(now_local()),
         "experience_type": loc.experience_type, "booking_mode": loc.booking_mode,
@@ -65,6 +71,7 @@ def location_dict(loc, rating=(None, 0), detail=False):
             "opening_time": loc.opening_time.strftime("%H:%M") if loc.opening_time else None,
             "closing_time": loc.closing_time.strftime("%H:%M") if loc.closing_time else None,
             "open_days": loc.open_days_list, "is_active": loc.is_active,
+            "weekly_hours": loc.weekly_hours,
             "accessibility_notes": loc.accessibility_notes, "safety_notes": loc.safety_notes,
             "company": ({"id": loc.company.id, "name": loc.company.name, "logo_url": loc.company.logo_url}
                         if loc.company else None),

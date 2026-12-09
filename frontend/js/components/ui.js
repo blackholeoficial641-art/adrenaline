@@ -1,4 +1,5 @@
 import { $, $$, html, mount, raw, toHtml } from "../utils.js";
+import { API_BASE } from "../config.js";
 
 /* ---------- Estados ---------- */
 export const loading = (n = 3) => html`<div class="grid-3" aria-busy="true" aria-label="Carregando">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
@@ -30,8 +31,9 @@ export const badge = (text, kind = "") => html`<span class="badge ${kind}">${tex
 
 const GRADIENT = { water: "g-water", land: "g-land", air: "g-air" };
 export function media({ url, env, emoji = "🏄", cls = "sport-image", label = "", children = "" }) {
+    const source = url?.startsWith("/api/") ? new URL(url, API_BASE.replace(/\/api\/?$/, "") + "/").href : url;
     return html`<div class="media ${cls} ${GRADIENT[env] || "g-default"}" data-emoji="${emoji}" ${label ? html`role="img" aria-label="${label}"` : html`aria-hidden="true"`}>
-        ${url ? html`<div class="media-img" style="background-image:url('${url.replace(/'/g, "%27")}')"></div>` : ""}${children}</div>`;
+        ${source ? html`<div class="media-img" style="background-image:url('${source.replace(/'/g, "%27")}')"></div>` : ""}${children}</div>`;
 }
 
 export function field({ name, label, type = "text", value = "", required = false, hint = "", attrs = "", as = "input", options = [] }) {
