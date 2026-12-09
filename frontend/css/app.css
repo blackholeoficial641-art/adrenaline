@@ -162,6 +162,7 @@ a.btn-primary, a.btn-secondary { display: inline-block; text-decoration: none; f
 @keyframes shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 10px; z-index: 4000; max-width: calc(100vw - 36px); }
 .toast { background: var(--ink); color: #fff; padding: 14px 18px; border-radius: 10px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); border-left: 5px solid var(--yellow); animation: pop .25s ease; }
+:root[data-theme="dark"] .toast { color: #17202a; }
 .toast.success { border-left-color: #3ccf7a; } .toast.error { border-left-color: #ff6b6b; }
 @keyframes pop { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -284,6 +285,7 @@ a.btn-primary, a.btn-secondary { display: inline-block; text-decoration: none; f
 .verification-box { margin: 26px 0; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .verification-box p { max-width: 850px; line-height: 1.55; margin: 8px 0 16px; color: var(--muted); }
 .verification-box.verified { border-color: #3ba66b; }
+#verify-demo:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 @media (max-width: 900px) { .shop-layout { grid-template-columns: 1fr; } .shop-cart { position: static; grid-row: 1; } }
 :root[data-theme="dark"] .demo-notice { background: #222f3a; color: var(--muted); }
 :root[data-theme="dark"] .assistant-suggestions li { background: var(--surface); border-color: var(--line); }

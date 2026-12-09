@@ -41,6 +41,16 @@ export async function renderDashboard({ view }) {
             renderDashboard({ view });
         } catch (error) { toast(error.message, "error"); }
     });
+    const demoConfirmation = $("#fake-data-only", view);
+    const demoConfirmationChip = demoConfirmation?.closest(".chip");
+    const demoVerifyButton = $("#verify-demo", view);
+    const syncDemoConfirmation = () => {
+        const confirmed = Boolean(demoConfirmation?.checked);
+        demoConfirmationChip?.classList.toggle("on", confirmed);
+        if (demoVerifyButton) demoVerifyButton.disabled = !confirmed;
+    };
+    demoConfirmation?.addEventListener("change", syncDemoConfirmation);
+    syncDemoConfirmation();
 }
 
 const resItem = (r, actions = "") => html`<article class="list-item"><div class="grow"><h3>${r.event ? r.event.name : r.location.name} ${statusBadge(r.status, RES_STATUS)}</h3>
